@@ -1,4 +1,7 @@
 #include "stcc4.h"
+
+#include <stdbool.h>
+
 #include "esp_log.h"
 #include "esp_check.h"
 #include "sdkconfig.h"
@@ -8,6 +11,7 @@
 #define LOG_TAG "STCC4"
 
 static i2c_master_dev_handle_t stcc4_i2c_dev_handle = NULL;
+static bool stcc4_sleeping = true;
 TaskHandle_t stcc4_task_handle = NULL;
 QueueHandle_t stcc4_value_queue = NULL;
 
@@ -122,6 +126,7 @@ esp_err_t stcc4_start_continuous_measurement()
         ESP_LOGE(LOG_TAG, "start continuous measurement failed: %s", esp_err_to_name(ret));
         return ret;
     }
+    stcc4_sleeping = false;
 #if CONFIG_STCC4_DEBUG_OUTPUT
     ESP_LOGI(LOG_TAG, "STCC4 start continuous measurement");
 #endif
@@ -236,6 +241,7 @@ esp_err_t stcc4_measure_single_shot()
         ESP_LOGE(LOG_TAG, "single shot command failed: %s", esp_err_to_name(ret));
         return ret;
     }
+    stcc4_sleeping = false;
     vTaskDelay(pdMS_TO_TICKS(500));
     return ESP_OK;
 }
@@ -249,9 +255,29 @@ esp_err_t stcc4_enter_sleep_mode()
         ESP_LOGE(LOG_TAG, "enter sleep mode failed: %s", esp_err_to_name(ret));
         return ret;
     }
+    stcc4_sleeping = true;
 #if CONFIG_STCC4_DEBUG_OUTPUT
     ESP_LOGI(LOG_TAG, "STCC4 enter sleep mode");
 #endif
+    vTaskDelay(pdMS_TO_TICKS(2));
+    return ESP_OK;
+}
+
+esp_err_t stcc4_prepare_for_deepsleep(void)
+{
+    if (stcc4_i2c_dev_handle == NULL || stcc4_sleeping)
+    {
+        return ESP_OK;
+    }
+
+    uint8_t buf[2] = {0x36, 0x50};
+    esp_err_t err = i2c_master_transmit(stcc4_i2c_dev_handle, buf, sizeof(buf), -1);
+    if (err != ESP_OK)
+    {
+        return err;
+    }
+
+    stcc4_sleeping = true;
     vTaskDelay(pdMS_TO_TICKS(2));
     return ESP_OK;
 }
@@ -271,6 +297,7 @@ esp_err_t stcc4_exit_sleep_mode()
         ESP_LOGE(LOG_TAG, "exit sleep mode failed: %s", esp_err_to_name(ret));
         return ret;
     }
+    stcc4_sleeping = false;
 #if CONFIG_STCC4_DEBUG_OUTPUT
     ESP_LOGI(LOG_TAG, "STCC4 exit sleep mode");
 #endif

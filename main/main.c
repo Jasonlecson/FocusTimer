@@ -37,10 +37,17 @@ void app_main(void)
     ESP_ERROR_CHECK_WITHOUT_ABORT(sleep_init_nvs_flash());
     bool wakeup_from_timer = power_management_is_wakeup_from_timer();
     bool wakeup_by_touch = power_management_is_wakeup_by_touch();
+    bool wakeup_by_rtc = power_management_is_wakeup_by_rtc();
 
     if (wakeup_from_timer)
     {
-        sleep_handle_timer_wakeup();
+        sleep_handle_rtc_wakeup();
+        return;
+    }
+
+    if (wakeup_by_rtc && !wakeup_by_touch)
+    {
+        sleep_handle_rtc_wakeup();
         return;
     }
 
@@ -101,4 +108,5 @@ void app_main(void)
     sleep_register_shipping_mode_cb();
     aw32001_power_key_init();
     vTaskDelay(pdMS_TO_TICKS(50));
+    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle, true));
 }
