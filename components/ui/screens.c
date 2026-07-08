@@ -204,16 +204,27 @@ void create_screen_sub_main() {
             lv_obj_t *obj = lv_button_create(parent_obj);
             objects.submain_scr_enter_pomodoro_btn = obj;
             lv_obj_set_pos(obj, 50, 24);
-            lv_obj_set_size(obj, 90, 40);
+            lv_obj_set_size(obj, 90, 52);
             lv_obj_add_event_cb(obj, action_submain_scr_enter_pomodoro_btn, LV_EVENT_SHORT_CLICKED, (void *)0);
             add_style_btn_style(obj);
             {
                 lv_obj_t *parent_obj = obj;
                 {
                     lv_obj_t *obj = lv_label_create(parent_obj);
-                    lv_obj_set_pos(obj, -3, -4);
                     lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
                     add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_custom_symbol_solid_26, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, -8, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_label_set_text(obj, "\xEF\x80\x97");
+                }
+                {
+                    lv_obj_t *obj = lv_label_create(parent_obj);
+                    lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                    add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_siyuanheiti_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, 11, LV_PART_MAIN | LV_STATE_DEFAULT);
                     lv_label_set_text(obj, "番茄钟");
                 }
             }
@@ -223,16 +234,27 @@ void create_screen_sub_main() {
             lv_obj_t *obj = lv_button_create(parent_obj);
             objects.submain_scr_enter_time_setting_btn = obj;
             lv_obj_set_pos(obj, 150, 24);
-            lv_obj_set_size(obj, 90, 40);
+            lv_obj_set_size(obj, 90, 52);
             lv_obj_add_event_cb(obj, action_submain_scr_enter_time_setting_btn, LV_EVENT_SHORT_CLICKED, (void *)0);
             add_style_btn_style(obj);
             {
                 lv_obj_t *parent_obj = obj;
                 {
                     lv_obj_t *obj = lv_label_create(parent_obj);
-                    lv_obj_set_pos(obj, 7, -4);
                     lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
                     add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_custom_symbol_solid_26, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, -8, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_label_set_text(obj, "\xEF\x80\x93");
+                }
+                {
+                    lv_obj_t *obj = lv_label_create(parent_obj);
+                    lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                    add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_siyuanheiti_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, 11, LV_PART_MAIN | LV_STATE_DEFAULT);
                     lv_label_set_text(obj, "时间");
                 }
             }
@@ -242,16 +264,27 @@ void create_screen_sub_main() {
             lv_obj_t *obj = lv_button_create(parent_obj);
             objects.submain_scr_enter_mp3_btn = obj;
             lv_obj_set_pos(obj, 250, 24);
-            lv_obj_set_size(obj, 90, 40);
+            lv_obj_set_size(obj, 90, 52);
             lv_obj_add_event_cb(obj, action_submain_scr_enter_mp3_btn, LV_EVENT_SHORT_CLICKED, (void *)0);
             add_style_btn_style(obj);
             {
                 lv_obj_t *parent_obj = obj;
                 {
                     lv_obj_t *obj = lv_label_create(parent_obj);
-                    lv_obj_set_pos(obj, 7, -4);
                     lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
                     add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_custom_symbol_solid_26, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, -8, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_label_set_text(obj, "\xEF\x80\x81");
+                }
+                {
+                    lv_obj_t *obj = lv_label_create(parent_obj);
+                    lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                    add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_siyuanheiti_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, 11, LV_PART_MAIN | LV_STATE_DEFAULT);
                     lv_label_set_text(obj, "MP3");
                 }
             }
@@ -261,16 +294,27 @@ void create_screen_sub_main() {
             lv_obj_t *obj = lv_button_create(parent_obj);
             objects.submain_scr_enter_power_setting_btn = obj;
             lv_obj_set_pos(obj, 50, 77);
-            lv_obj_set_size(obj, 90, 40);
+            lv_obj_set_size(obj, 90, 52);
             lv_obj_add_event_cb(obj, action_submain_scr_enter_power_setting_btn, LV_EVENT_SHORT_CLICKED, (void *)0);
             add_style_btn_style(obj);
             {
                 lv_obj_t *parent_obj = obj;
                 {
                     lv_obj_t *obj = lv_label_create(parent_obj);
-                    lv_obj_set_pos(obj, 7, -4);
                     lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
                     add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_custom_symbol_solid_26, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, -8, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_label_set_text(obj, "\xEF\x80\x91");
+                }
+                {
+                    lv_obj_t *obj = lv_label_create(parent_obj);
+                    lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                    add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_siyuanheiti_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, 11, LV_PART_MAIN | LV_STATE_DEFAULT);
                     lv_label_set_text(obj, "电源");
                 }
             }
@@ -280,17 +324,28 @@ void create_screen_sub_main() {
             lv_obj_t *obj = lv_button_create(parent_obj);
             objects.submain_scr_enter_power_setting_btn_1 = obj;
             lv_obj_set_pos(obj, 150, 77);
-            lv_obj_set_size(obj, 90, 40);
+            lv_obj_set_size(obj, 90, 52);
             lv_obj_add_event_cb(obj, action_submain_scr_enter_data_sync_scr, LV_EVENT_SHORT_CLICKED, (void *)0);
             add_style_btn_style(obj);
             {
                 lv_obj_t *parent_obj = obj;
                 {
                     lv_obj_t *obj = lv_label_create(parent_obj);
-                    lv_obj_set_pos(obj, -13, -4);
                     lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
                     add_style_btn_label_style(obj);
-                    lv_label_set_text(obj, "数据同步");
+                    lv_obj_set_style_text_font(obj, &ui_font_custom_symbol_solid_26, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, -8, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_label_set_text(obj, "\xEF\x80\xA1");
+                }
+                {
+                    lv_obj_t *obj = lv_label_create(parent_obj);
+                    lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                    add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_siyuanheiti_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, 11, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_label_set_text(obj, "同步");
                 }
             }
         }
@@ -299,16 +354,27 @@ void create_screen_sub_main() {
             lv_obj_t *obj = lv_button_create(parent_obj);
             objects.submain_scr_enter_vocabulary_btn = obj;
             lv_obj_set_pos(obj, 250, 77);
-            lv_obj_set_size(obj, 90, 40);
+            lv_obj_set_size(obj, 90, 52);
             lv_obj_add_event_cb(obj, action_submain_scr_enter_vocabulary_btn, LV_EVENT_SHORT_CLICKED, (void *)0);
             add_style_btn_style(obj);
             {
                 lv_obj_t *parent_obj = obj;
                 {
                     lv_obj_t *obj = lv_label_create(parent_obj);
-                    lv_obj_set_pos(obj, 7, -4);
                     lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
                     add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_custom_symbol_solid_26, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, -8, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_label_set_text(obj, "\xEF\x80\xAD");
+                }
+                {
+                    lv_obj_t *obj = lv_label_create(parent_obj);
+                    lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                    add_style_btn_label_style(obj);
+                    lv_obj_set_style_text_font(obj, &ui_font_siyuanheiti_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_align(obj, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                    lv_obj_set_style_translate_y(obj, 11, LV_PART_MAIN | LV_STATE_DEFAULT);
                     lv_label_set_text(obj, "单词");
                 }
             }

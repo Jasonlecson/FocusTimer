@@ -822,10 +822,21 @@ esp_err_t nvs_storage_set_daily_minutes(uint16_t focus_minutes, uint16_t rest_mi
     return ESP_OK;
 }
 
-/* ========== 词汇学习进度存储 ========== */
+/* ========== 词汇学习进度存储（分块增量） ========== */
 
 #define VocabNvsNamespace "vocab"
-#define VocabNvsKey "progress"
+#define VocabBlockKeyPrefix "vblk"
+#define VocabBlockKeyLen 8
+
+static void vocab_block_key(uint32_t block_index, char *buf, size_t buf_size)
+{
+    snprintf(buf, buf_size, "%s%02u", VocabBlockKeyPrefix, (unsigned int)block_index);
+}
+
+static uint32_t vocab_block_count(uint32_t word_count)
+{
+    return (word_count + VOCAB_BLOCK_SIZE - 1) / VOCAB_BLOCK_SIZE;
+}
 
 esp_err_t nvs_storage_load_vocab_progress(nvs_storage_vocab_progress_t *progress, uint32_t word_count)
 {
@@ -841,25 +852,55 @@ esp_err_t nvs_storage_load_vocab_progress(nvs_storage_vocab_progress_t *progress
         return err;
     }
 
-    size_t required_size = word_count * sizeof(nvs_storage_vocab_progress_t);
-    err = nvs_get_blob(handle, VocabNvsKey, progress, &required_size);
+    uint32_t blocks = vocab_block_count(word_count);
+    bool any_loaded = false;
+
+    for (uint32_t b = 0; b < blocks; b++)
+    {
+        uint32_t start = b * VOCAB_BLOCK_SIZE;
+        uint32_t count = VOCAB_BLOCK_SIZE;
+        if (start + count > word_count)
+        {
+            count = word_count - start;
+        }
+
+        char key[VocabBlockKeyLen];
+        vocab_block_key(b, key, sizeof(key));
+
+        size_t required = count * sizeof(nvs_storage_vocab_progress_t);
+        esp_err_t blk_err = nvs_get_blob(handle, key, &progress[start], &required);
+        if (blk_err == ESP_OK)
+        {
+            any_loaded = true;
+        }
+        else if (blk_err == ESP_ERR_NVS_NOT_FOUND)
+        {
+            memset(&progress[start], 0, required);
+        }
+        else
+        {
+            ESP_LOGE(TAG, "load vocab block %u failed: %s", (unsigned int)b, esp_err_to_name(blk_err));
+            err = blk_err;
+            break;
+        }
+    }
+
     nvs_close(handle);
 
-    if (err == ESP_ERR_NVS_NOT_FOUND)
+    if (!any_loaded && err == ESP_OK)
     {
         ESP_LOGI(TAG, "no vocab progress found, first use");
-    }
-    else if (err != ESP_OK)
-    {
-        ESP_LOGE(TAG, "load vocab progress failed: %s", esp_err_to_name(err));
+        return ESP_ERR_NVS_NOT_FOUND;
     }
 
     return err;
 }
 
-esp_err_t nvs_storage_save_vocab_progress(const nvs_storage_vocab_progress_t *progress, uint32_t word_count)
+esp_err_t nvs_storage_save_vocab_block(uint32_t block_index,
+                                        const nvs_storage_vocab_progress_t *block_data,
+                                        uint32_t block_word_count)
 {
-    if (progress == NULL || word_count == 0)
+    if (block_data == NULL || block_word_count == 0 || block_word_count > VOCAB_BLOCK_SIZE)
     {
         return ESP_ERR_INVALID_ARG;
     }
@@ -872,8 +913,11 @@ esp_err_t nvs_storage_save_vocab_progress(const nvs_storage_vocab_progress_t *pr
         return err;
     }
 
-    size_t blob_size = word_count * sizeof(nvs_storage_vocab_progress_t);
-    err = nvs_set_blob(handle, VocabNvsKey, progress, blob_size);
+    char key[VocabBlockKeyLen];
+    vocab_block_key(block_index, key, sizeof(key));
+
+    size_t blob_size = block_word_count * sizeof(nvs_storage_vocab_progress_t);
+    err = nvs_set_blob(handle, key, block_data, blob_size);
     if (err == ESP_OK)
     {
         err = nvs_commit(handle);
@@ -882,7 +926,36 @@ esp_err_t nvs_storage_save_vocab_progress(const nvs_storage_vocab_progress_t *pr
 
     if (err != ESP_OK)
     {
-        ESP_LOGE(TAG, "save vocab progress failed: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "save vocab block %u failed: %s", (unsigned int)block_index, esp_err_to_name(err));
+    }
+
+    return err;
+}
+
+esp_err_t nvs_storage_save_vocab_progress(const nvs_storage_vocab_progress_t *progress, uint32_t word_count)
+{
+    if (progress == NULL || word_count == 0)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    uint32_t blocks = vocab_block_count(word_count);
+    esp_err_t err = ESP_OK;
+
+    for (uint32_t b = 0; b < blocks; b++)
+    {
+        uint32_t start = b * VOCAB_BLOCK_SIZE;
+        uint32_t count = VOCAB_BLOCK_SIZE;
+        if (start + count > word_count)
+        {
+            count = word_count - start;
+        }
+
+        esp_err_t blk_err = nvs_storage_save_vocab_block(b, &progress[start], count);
+        if (blk_err != ESP_OK)
+        {
+            err = blk_err;
+        }
     }
 
     return err;

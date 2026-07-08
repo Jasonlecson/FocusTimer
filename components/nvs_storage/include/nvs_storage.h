@@ -45,6 +45,12 @@ typedef struct __attribute__((packed))
 } nvs_storage_vocab_progress_t;
 
 /**
+ * @brief 词汇进度分块存储参数
+ * @note 每块 64 词 = 128 字节，降低 NVS 单次写入量（整体重写 4KB → 改动块 128B）
+ */
+#define VOCAB_BLOCK_SIZE 64
+
+/**
  * @brief 加载词汇学习进度
  * @param progress 输出缓冲区，大小至少为 word_count 个 nvs_storage_vocab_progress_t
  * @param word_count 词库单词总数
@@ -59,6 +65,17 @@ esp_err_t nvs_storage_load_vocab_progress(nvs_storage_vocab_progress_t *progress
  * @return ESP_OK 成功
  */
 esp_err_t nvs_storage_save_vocab_progress(const nvs_storage_vocab_progress_t *progress, uint32_t word_count);
+
+/**
+ * @brief 保存单块词汇进度（增量写入）
+ * @param block_index 块索引（0 起）
+ * @param block_data 该块的数据指针
+ * @param block_word_count 该块词条数（最后一块可能不满 64）
+ * @return ESP_OK 成功
+ */
+esp_err_t nvs_storage_save_vocab_block(uint32_t block_index,
+                                       const nvs_storage_vocab_progress_t *block_data,
+                                       uint32_t block_word_count);
 
 #ifdef __cplusplus
 }

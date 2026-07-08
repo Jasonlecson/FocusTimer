@@ -57,7 +57,55 @@ static bool s_progress_loaded = false;                            /**< 进度是
 static vocab_session_t s_session;                                 /**< 当前学习会话 */
 static uint32_t s_day_counter = 0;                               /**< 天计数器（用于复习间隔判断） */
 
+#define VOCAB_BLOCK_COUNT ((CET6_WORD_COUNT + VOCAB_BLOCK_SIZE - 1) / VOCAB_BLOCK_SIZE)
+static uint64_t s_dirty_block_mask = 0;                          /**< 脏块位图（bit n = 块 n 有改动） */
+
 /* ========== 内部辅助函数 ========== */
+
+static void vocab_mark_block_dirty(uint16_t word_index)
+{
+    if (word_index < CET6_WORD_COUNT)
+    {
+        s_dirty_block_mask |= (1ULL << (word_index / VOCAB_BLOCK_SIZE));
+    }
+}
+
+static void vocab_save_dirty_progress(void)
+{
+    if (!s_progress_loaded || s_dirty_block_mask == 0)
+    {
+        return;
+    }
+
+    uint32_t saved = 0;
+    for (uint32_t b = 0; b < VOCAB_BLOCK_COUNT; b++)
+    {
+        if (!(s_dirty_block_mask & (1ULL << b)))
+        {
+            continue;
+        }
+
+        uint32_t start = b * VOCAB_BLOCK_SIZE;
+        uint32_t count = VOCAB_BLOCK_SIZE;
+        if (start + count > CET6_WORD_COUNT)
+        {
+            count = CET6_WORD_COUNT - start;
+        }
+
+        esp_err_t err = nvs_storage_save_vocab_block(b, &s_progress[start], count);
+        if (err == ESP_OK)
+        {
+            saved++;
+        }
+        else
+        {
+            ESP_LOGE(TAG, "save vocab block %u failed: %s", (unsigned int)b, esp_err_to_name(err));
+        }
+    }
+
+    s_dirty_block_mask = 0;
+    ESP_LOGI(TAG, "progress saved (%u dirty blocks)", (unsigned int)saved);
+}
 
 /**
  * @brief 获取当前日期的天计数器
@@ -433,8 +481,7 @@ void vocabulary_screen_stop_session(void)
 
     if (s_progress_loaded)
     {
-        nvs_storage_save_vocab_progress(s_progress, CET6_WORD_COUNT);
-        ESP_LOGI(TAG, "progress saved");
+        vocab_save_dirty_progress();
     }
 
     s_session.session_active = false;
@@ -455,6 +502,7 @@ void vocabulary_answer_known(void)
         s_progress[word_index].level++;
     }
     s_progress[word_index].review_day = 0;
+    vocab_mark_block_dirty(word_index);
     s_session.known_count++;
 
     /* 下一词 */
@@ -464,7 +512,7 @@ void vocabulary_answer_known(void)
     if (s_session.current >= s_session.count)
     {
         /* 保存进度并显示完成 */
-        nvs_storage_save_vocab_progress(s_progress, CET6_WORD_COUNT);
+        vocab_save_dirty_progress();
         vocab_show_completion();
     }
     else
@@ -485,6 +533,7 @@ void vocabulary_answer_unknown(void)
     /* 等级重置为 1（学习中） */
     s_progress[word_index].level = 1;
     s_progress[word_index].review_day = 0;
+    vocab_mark_block_dirty(word_index);
     s_session.unknown_count++;
 
     /* 下一词 */
@@ -494,7 +543,7 @@ void vocabulary_answer_unknown(void)
     if (s_session.current >= s_session.count)
     {
         /* 保存进度并显示完成 */
-        nvs_storage_save_vocab_progress(s_progress, CET6_WORD_COUNT);
+        vocab_save_dirty_progress();
         vocab_show_completion();
     }
     else
