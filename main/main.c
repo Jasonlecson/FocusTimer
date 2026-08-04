@@ -95,7 +95,7 @@ void app_main(void)
         lv_scr_load_anim(objects.start, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
         _lock_release(&lvgl_api_lock);
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle, true));
-        vTaskDelay(pdTICKS_TO_MS(1000));
+        vTaskDelay(pdMS_TO_TICKS(1000));
         _lock_acquire(&lvgl_api_lock);
         lv_scr_load_anim(objects.main, LV_SCR_LOAD_ANIM_OVER_BOTTOM, 300, 0, true);
         _lock_release(&lvgl_api_lock);

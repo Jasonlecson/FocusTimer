@@ -9,7 +9,6 @@
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "nvs_flash.h"
-#include "nvs.h"
 
 #include "lvgl.h"
 #include "ui.h"
@@ -36,121 +35,7 @@
 
 #define TAG "sleep"
 
-/* ---- 休眠时段 NVS 键名（与 power_setting_screen_calls.c 共用） ---- */
-#define POWER_MGMT_NVS_NAMESPACE "power_mgr"
-#define NVS_KEY_SLEEP_START_HOUR   "pm_sleep_sh"
-#define NVS_KEY_SLEEP_START_MINUTE "pm_sleep_sm"
-#define NVS_KEY_SLEEP_END_HOUR     "pm_sleep_eh"
-#define NVS_KEY_SLEEP_END_MINUTE   "pm_sleep_em"
-#define DEFAULT_SLEEP_START_HOUR   22
-#define DEFAULT_SLEEP_START_MINUTE 0
-#define DEFAULT_SLEEP_END_HOUR     6
-#define DEFAULT_SLEEP_END_MINUTE   0
-#define SECONDS_PER_DAY            (24U * 60U * 60U)
-
-typedef struct
-{
-    uint8_t start_hour;
-    uint8_t start_minute;
-    uint8_t end_hour;
-    uint8_t end_minute;
-} power_sleep_period_t;
-
 static bool s_skip_next_pre_deepsleep_record_save = false;
-
-/* ==================== NVS 辅助 ==================== */
-
-static uint8_t nvs_read_u8_default(const char *key, uint8_t default_val)
-{
-    nvs_handle_t handle;
-    uint8_t value = default_val;
-
-    if (nvs_open(POWER_MGMT_NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK)
-    {
-        if (nvs_get_u8(handle, key, &value) != ESP_OK)
-        {
-            value = default_val;
-        }
-        nvs_close(handle);
-    }
-
-    return value;
-}
-
-static void load_power_sleep_period(power_sleep_period_t *period)
-{
-    if (period == NULL)
-    {
-        return;
-    }
-
-    period->start_hour   = nvs_read_u8_default(NVS_KEY_SLEEP_START_HOUR,   DEFAULT_SLEEP_START_HOUR);
-    period->start_minute = nvs_read_u8_default(NVS_KEY_SLEEP_START_MINUTE, DEFAULT_SLEEP_START_MINUTE);
-    period->end_hour     = nvs_read_u8_default(NVS_KEY_SLEEP_END_HOUR,     DEFAULT_SLEEP_END_HOUR);
-    period->end_minute   = nvs_read_u8_default(NVS_KEY_SLEEP_END_MINUTE,   DEFAULT_SLEEP_END_MINUTE);
-
-    if (period->start_hour > 23)   period->start_hour   = 0;
-    if (period->start_minute > 59) period->start_minute = 0;
-    if (period->end_hour > 23)     period->end_hour     = 0;
-    if (period->end_minute > 59)   period->end_minute   = 0;
-}
-
-/* ==================== 休眠时段判断 ==================== */
-
-static bool get_sleep_period_remaining_ms(const power_sleep_period_t *period,
-                                          const pcf85263a_datetime_t *datetime,
-                                          uint32_t *out_remaining_ms)
-{
-    if (period == NULL || datetime == NULL || out_remaining_ms == NULL)
-    {
-        return false;
-    }
-
-    uint32_t start_seconds = ((uint32_t)period->start_hour * 60U + (uint32_t)period->start_minute) * 60U;
-    uint32_t end_seconds   = ((uint32_t)period->end_hour * 60U + (uint32_t)period->end_minute) * 60U;
-    uint32_t now_seconds   = ((uint32_t)datetime->hour * 60U + (uint32_t)datetime->minute) * 60U
-                           + (uint32_t)datetime->second;
-    uint32_t remaining_seconds = 0;
-
-    if (start_seconds == end_seconds)
-    {
-        return false; /* 开始==结束 视为禁用 */
-    }
-
-    if (start_seconds < end_seconds)
-    {
-        /* 同日时段：如 06:00~22:00 */
-        if (now_seconds < start_seconds || now_seconds >= end_seconds)
-        {
-            return false;
-        }
-        remaining_seconds = end_seconds - now_seconds;
-    }
-    else
-    {
-        /* 跨日时段：如 22:00~06:00 */
-        if (now_seconds >= start_seconds)
-        {
-            remaining_seconds = (SECONDS_PER_DAY - now_seconds) + end_seconds;
-        }
-        else if (now_seconds < end_seconds)
-        {
-            remaining_seconds = end_seconds - now_seconds;
-        }
-        else
-        {
-            return false;
-        }
-    }
-
-    if (remaining_seconds == 0)
-    {
-        return false;
-    }
-
-    *out_remaining_ms = remaining_seconds * 1000U;
-    return true;
-}
 
 /**
  * @brief 判断当前是否处于配置的休眠时段，如果是则保存记录、关屏、直接 deep sleep
@@ -158,7 +43,7 @@ static bool get_sleep_period_remaining_ms(const power_sleep_period_t *period,
  */
 static bool maybe_enter_configured_sleep_period(void)
 {
-    power_sleep_period_t period = {0};
+    power_management_sleep_period_t period = {0};
     pcf85263a_datetime_t datetime = {0};
     pcf85263a_handle_t rtc_handle = pcf85263a_get_handle();
 
@@ -168,9 +53,14 @@ static bool maybe_enter_configured_sleep_period(void)
         return false;
     }
 
-    load_power_sleep_period(&period);
+    esp_err_t err = power_management_load_sleep_period(&period);
+    if (err != ESP_OK)
+    {
+        ESP_LOGW(TAG, "load sleep period failed: %s", esp_err_to_name(err));
+        return false;
+    }
 
-    esp_err_t err = pcf85263a_get_datetime(rtc_handle, &datetime);
+    err = pcf85263a_get_datetime(rtc_handle, &datetime);
     if (err != ESP_OK)
     {
         ESP_LOGW(TAG, "read rtc datetime for sleep period failed: %s", esp_err_to_name(err));
@@ -178,7 +68,11 @@ static bool maybe_enter_configured_sleep_period(void)
     }
 
     uint32_t sleep_ms = 0;
-    if (!get_sleep_period_remaining_ms(&period, &datetime, &sleep_ms))
+    if (!power_management_sleep_period_remaining_ms(&period,
+                                                    datetime.hour,
+                                                    datetime.minute,
+                                                    datetime.second,
+                                                    &sleep_ms))
     {
         return false;
     }

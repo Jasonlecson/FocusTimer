@@ -7,7 +7,6 @@
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
-#include "nvs.h"
 
 #include "max98357.h"
 #include "lvgl_user.h"
@@ -20,11 +19,8 @@
 
 #define POMODORO_SCREEN_UPDATE_MS 1000
 #define POMODORO_FLIP_CHECK_MS 1000
-#define POMODORO_NVS_NAMESPACE "pomodoro"
-#define NVS_KEY_FOCUS_MIN "focus_min"
-#define NVS_KEY_REST_MIN "rest_min"
-#define DEFAULT_FOCUS_TIME_MINUTES 25
-#define DEFAULT_REST_TIME_MINUTES 5
+#define DEFAULT_FOCUS_TIME_MINUTES NVS_STORAGE_DEFAULT_FOCUS_MIN
+#define DEFAULT_REST_TIME_MINUTES NVS_STORAGE_DEFAULT_REST_MIN
 
 static const char *TAG = "pomodoro_screen";
 static TaskHandle_t s_pomodoro_screen_update_task_handle = NULL;
@@ -62,27 +58,15 @@ static bool s_audio_task_running = false;
 static void pomodoro_notify_ui_task(void);
 static void pomodoro_apply_countdown_timer_state(bool should_run);
 
-static uint8_t pomodoro_nvs_read_u8_default(const char *key, uint8_t default_val)
-{
-    nvs_handle_t handle;
-    uint8_t value = default_val;
-
-    if (nvs_open(POMODORO_NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK)
-    {
-        if (nvs_get_u8(handle, key, &value) != ESP_OK || value == 0U)
-        {
-            value = default_val;
-        }
-        nvs_close(handle);
-    }
-
-    return value;
-}
-
 static void pomodoro_reload_duration_settings(void)
 {
-    uint8_t focus_minutes = pomodoro_nvs_read_u8_default(NVS_KEY_FOCUS_MIN, DEFAULT_FOCUS_TIME_MINUTES);
-    uint8_t rest_minutes = pomodoro_nvs_read_u8_default(NVS_KEY_REST_MIN, DEFAULT_REST_TIME_MINUTES);
+    nvs_storage_pomodoro_duration_t duration = {
+        .focus_min = DEFAULT_FOCUS_TIME_MINUTES,
+        .rest_min = DEFAULT_REST_TIME_MINUTES,
+    };
+    (void)nvs_storage_get_pomodoro_duration(&duration);
+    uint8_t focus_minutes = duration.focus_min;
+    uint8_t rest_minutes = duration.rest_min;
 
     portENTER_CRITICAL(&s_pomodoro_lock);
     uint16_t old_total_seconds = (uint16_t)(s_pomodoro_state == POMODORO_STATE_FOCUS ? s_focus_time_minutes : s_rest_time_minutes) * 60U;

@@ -53,8 +53,8 @@ FocusTimer/
 │   │  === 系统服务层 ===
 │   ├── sys_init/                # 系统统一初始化（I2C 总线、各传感器）
 │   ├── sleep/                   # Deep sleep / light sleep 管理
-│   ├── power_management/        # 电源管理策略（动态调频、屏幕低功耗、自动休眠）
-│   ├── nvs_storage/             # NVS 非易失存储（power_mgr + daily 两个命名空间）
+│   ├── power_management/        # 电源管理 + 电源设置 NVS 唯一入口（docs/settings_api.md）
+│   ├── nvs_storage/             # 日统计 / 番茄时长 / 词汇进度 NVS（docs/settings_api.md）
 │   ├── ble/                     # NimBLE 蓝牙外设（时间同步、设置读写、番茄钟数据同步）
 │   │
 │   │  === UI 层 ===
@@ -67,7 +67,11 @@ FocusTimer/
 │   ├── wav_to_partition_bin.py  # WAV 转分区 .bin 工具
 │   └── MP3toWAV.html            # MP3 转 WAV 网页工具
 └── docs/
-    └── audio_partition.md       # 音频分区使用说明
+    ├── audio_partition.md       # 音频分区使用说明
+    ├── settings_api.md          # 电源/番茄钟设置统一 API 与 NVS 键约定
+    ├── memory_analysis.md       # 内存占用分析
+    ├── flash_analysis.md        # Flash 占用分析
+    └── memory_flash_analysis.md # 内存 + Flash 综合分析
 ```
 
 ## Flash 分区表 (`partitions.csv`)
@@ -200,10 +204,25 @@ EEZ Studio 生成的 LVGL 屏幕。核心文件：
 
 - **自动 light sleep**：可选的 ESP 动态调频（96→48 MHz）和空闲时自动 light sleep 以省电。配置存储在 NVS 中。
 - **屏幕低功耗模式**：用户 2 秒无操作后，将 ST7305 切换到低功耗模式（降低对比度和电流）。触摸后恢复到高功耗模式。
-- **Deep sleep**：主屏幕 5 分钟无操作后（可配置的自动休眠），进入 `esp_deep_sleep_start()`，唤醒源为定时器 + 触摸 GPIO。休眠前回调清理 BLE、IMU、屏幕等外设。
-- **休眠时段**：可配置的时间窗口（默认 22:00–06:00），在此时间段内若无用户操作，设备将立即进入 deep sleep。
+- **Deep sleep**：主屏幕 5 分钟无操作后（可配置的自动休眠），进入 `esp_deep_sleep_start()`，唤醒源为 RTC 中断 + 触摸 GPIO。休眠前回调清理 BLE、IMU、屏幕等外设。
+- **休眠时段**：可配置的时间窗口（默认 22:00–06:00）；时段判断使用 `power_management_sleep_period_remaining_ms`。
+- **设置 API 唯一入口**：`power_management_load_settings` / `save_settings` 统一电源相关 NVS（含休眠时段）。UI / BLE / sleep **禁止**再复制 NVS 键名。详见 `docs/settings_api.md`。
+- **自动 deep sleep 阻止计数**：`prevent/allow_auto_deepsleep` 使用原子计数，支持嵌套（如 MP3 播放）。
 
 ## 版本更新记录
+
+### 本地工程优化 (2026-08-04)
+
+**重构**：
+- **统一电源设置 API**：消除 `power_management` / UI / BLE / sleep 四处 NVS 键复制，整表读写走 `power_management_settings_t`
+- **统一番茄钟时长 API**：`nvs_storage_get/set_pomodoro_duration`，UI 与 BLE 共用
+
+**Bug / 安全修复**：
+- **修复启动动画延时**：`main.c` 中 `pdTICKS_TO_MS` 误用改为 `pdMS_TO_TICKS`
+- **deepsleep prevent 竞态**：改为 `atomic_int`
+- **BLE JSON 写保护**：payload 上限 512 字节
+
+**文档**：新增 `docs/settings_api.md`
 
 ### v1.0.2 (2026-06-09)
 
@@ -220,15 +239,20 @@ EEZ Studio 生成的 LVGL 屏幕。核心文件：
 
 基于 NimBLE 的外设模式，使用自定义 128-bit UUID GATT 服务（基础 UUID: `...0000...FFF0`）。提供：
 - RTC 时间同步（手机 APP 设置设备时钟）
-- 电源设置读写（自动 light sleep、自动休眠、充电阈值、休眠时段）
+- 电源设置读写：解析 JSON 后调用 `power_management_save_settings`（不直接写 NVS 键）
+- 番茄钟时长读写：`nvs_storage_get/set_pomodoro_duration`
 - 每日番茄钟记录 JSON 查询（`nvs_storage_get_records_json`）
+- JSON 写特征值有 512 字节上限
 - 数据同步页面有 BLE 开关切换按钮
 
 ## NVS 存储 (`components/nvs_storage/`)
 
-两个 NVS 命名空间：
-- `power_mgr`：电源设置（自动 light sleep、自动休眠、充电阈值、休眠时段）
-- `daily`：每日番茄钟统计数据（专注分钟数、休息分钟数、专注次数、小憩次数），按日期追踪
+命名空间与职责：
+- `pomodoro`：每日统计 JSON（`daily_records`）+ 番茄钟时长（`focus_min` / `rest_min`）
+- `vocab`：词汇学习进度分块 blob
+- `power_mgr`：**不在本组件内**；由 `power_management` 独占读写
+
+对外 API 约定：日统计累加 / 词汇进度 / 番茄时长均经 `nvs_storage_*`；电源配置经 `power_management_*`。详见 `docs/settings_api.md`。
 
 ## 音频播放 (`components/max98357/`)
 

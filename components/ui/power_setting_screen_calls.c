@@ -5,21 +5,10 @@
 
 #include <stdio.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include "esp_log.h"
-#include "nvs_flash.h"
-#include "nvs.h"
 
 #define TAG "pwr_setting_scr"
-
-/* NVS 键名 — 与 power_management 组件保持一致 */
-#define NVS_NAMESPACE      "power_mgr"
-#define NVS_KEY_AUTO_LPM   "pm_auto_lpm"
-#define NVS_KEY_AUTO_SLEEP "pm_auto_sleep"
-#define NVS_KEY_CHG_THR    "pm_chg_thr"
-#define NVS_KEY_SLEEP_START_HOUR   "pm_sleep_sh"
-#define NVS_KEY_SLEEP_START_MINUTE "pm_sleep_sm"
-#define NVS_KEY_SLEEP_END_HOUR     "pm_sleep_eh"
-#define NVS_KEY_SLEEP_END_MINUTE   "pm_sleep_em"
 
 enum
 {
@@ -127,48 +116,6 @@ static void power_setting_set_time_editing_state(uint8_t field, bool editing)
     }
 }
 
-/* ---- NVS 读取辅助 ---- */
-
-static bool nvs_read_bool_default(const char *key, bool default_val)
-{
-    nvs_handle_t h;
-    uint8_t val = default_val ? 1 : 0;
-    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, key, &val) != ESP_OK) {
-            val = default_val ? 1 : 0;
-        }
-        nvs_close(h);
-    }
-    return val != 0;
-}
-
-static uint8_t nvs_read_u8_default(const char *key, uint8_t default_val)
-{
-    nvs_handle_t h;
-    uint8_t val = default_val;
-    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, key, &val) != ESP_OK) {
-            val = default_val;
-        }
-        nvs_close(h);
-    }
-    return val;
-}
-
-static uint8_t power_setting_clamp_time_value(uint8_t field, uint8_t value)
-{
-    switch (field) {
-    case POWER_SETTING_TIME_FIELD_START_HOUR:
-    case POWER_SETTING_TIME_FIELD_END_HOUR:
-        return value <= 23 ? value : 0;
-    case POWER_SETTING_TIME_FIELD_START_MINUTE:
-    case POWER_SETTING_TIME_FIELD_END_MINUTE:
-        return value <= 59 ? value : 0;
-    default:
-        return 0;
-    }
-}
-
 static bool power_setting_screen_is_ready(void)
 {
     return objects.power_setting_scr_lpm_checkbox != NULL &&
@@ -189,53 +136,43 @@ static void on_screen_load_start(void)
         return;
     }
 
-    bool auto_lpm   = nvs_read_bool_default(NVS_KEY_AUTO_LPM, false);
-    bool auto_sleep = nvs_read_bool_default(NVS_KEY_AUTO_SLEEP, false);
-    uint8_t chg_thr = nvs_read_u8_default(NVS_KEY_CHG_THR, 90);
-    uint8_t start_hour = power_setting_clamp_time_value(POWER_SETTING_TIME_FIELD_START_HOUR,
-                                                        nvs_read_u8_default(NVS_KEY_SLEEP_START_HOUR, 22));
-    uint8_t start_minute = power_setting_clamp_time_value(POWER_SETTING_TIME_FIELD_START_MINUTE,
-                                                          nvs_read_u8_default(NVS_KEY_SLEEP_START_MINUTE, 0));
-    uint8_t end_hour = power_setting_clamp_time_value(POWER_SETTING_TIME_FIELD_END_HOUR,
-                                                      nvs_read_u8_default(NVS_KEY_SLEEP_END_HOUR, 6));
-    uint8_t end_minute = power_setting_clamp_time_value(POWER_SETTING_TIME_FIELD_END_MINUTE,
-                                                        nvs_read_u8_default(NVS_KEY_SLEEP_END_MINUTE, 0));
+    power_management_settings_t settings;
+    (void)power_management_load_settings(&settings);
+
+    uint8_t chg_thr = settings.charge_threshold;
 
     ESP_LOGI(TAG,
              "load: auto_lpm=%d, auto_sleep=%d, chg_thr=%d%%, sleep_period=%02u:%02u-%02u:%02u",
-             auto_lpm,
-             auto_sleep,
+             settings.auto_lightsleep,
+             settings.auto_sleep,
              chg_thr,
-             start_hour,
-             start_minute,
-             end_hour,
-             end_minute);
+             settings.sleep_start_hour,
+             settings.sleep_start_minute,
+             settings.sleep_end_hour,
+             settings.sleep_end_minute);
 
-    /* 设置 checkbox 状态 */
-    if (auto_lpm) {
+    if (settings.auto_lightsleep) {
         lv_obj_add_state(objects.power_setting_scr_lpm_checkbox, LV_STATE_CHECKED);
     } else {
         lv_obj_remove_state(objects.power_setting_scr_lpm_checkbox, LV_STATE_CHECKED);
     }
 
-    if (auto_sleep) {
+    if (settings.auto_sleep) {
         lv_obj_add_state(objects.power_setting_scr_auto_sleep_checkbox, LV_STATE_CHECKED);
     } else {
         lv_obj_remove_state(objects.power_setting_scr_auto_sleep_checkbox, LV_STATE_CHECKED);
     }
 
-    /* 设置 slider 值（范围 75-95） */
+    /* slider range 75-95 */
     if (chg_thr < 75) chg_thr = 75;
     if (chg_thr > 95) chg_thr = 95;
     lv_slider_set_value(objects.power_setting_scr_charge_limit_slider, chg_thr, LV_ANIM_OFF);
-
-    /* 设置 label 文本 */
     lv_label_set_text_fmt(objects.power_setting_scr_charge_limit_label, "%d%%", chg_thr);
 
-    power_setting_set_time_value(POWER_SETTING_TIME_FIELD_START_HOUR, start_hour);
-    power_setting_set_time_value(POWER_SETTING_TIME_FIELD_START_MINUTE, start_minute);
-    power_setting_set_time_value(POWER_SETTING_TIME_FIELD_END_HOUR, end_hour);
-    power_setting_set_time_value(POWER_SETTING_TIME_FIELD_END_MINUTE, end_minute);
+    power_setting_set_time_value(POWER_SETTING_TIME_FIELD_START_HOUR, settings.sleep_start_hour);
+    power_setting_set_time_value(POWER_SETTING_TIME_FIELD_START_MINUTE, settings.sleep_start_minute);
+    power_setting_set_time_value(POWER_SETTING_TIME_FIELD_END_HOUR, settings.sleep_end_hour);
+    power_setting_set_time_value(POWER_SETTING_TIME_FIELD_END_MINUTE, settings.sleep_end_minute);
 
     s_power_setting_active_field = -1;
     s_power_setting_editing = false;
@@ -243,44 +180,30 @@ static void on_screen_load_start(void)
 
 static void on_screen_unload_start(void)
 {
-    bool auto_lpm = lv_obj_has_state(objects.power_setting_scr_lpm_checkbox, LV_STATE_CHECKED);
-    bool auto_sleep = lv_obj_has_state(objects.power_setting_scr_auto_sleep_checkbox, LV_STATE_CHECKED);
-    int32_t chg_thr = lv_slider_get_value(objects.power_setting_scr_charge_limit_slider);
-    uint8_t start_hour = (uint8_t)power_setting_get_time_value(POWER_SETTING_TIME_FIELD_START_HOUR);
-    uint8_t start_minute = (uint8_t)power_setting_get_time_value(POWER_SETTING_TIME_FIELD_START_MINUTE);
-    uint8_t end_hour = (uint8_t)power_setting_get_time_value(POWER_SETTING_TIME_FIELD_END_HOUR);
-    uint8_t end_minute = (uint8_t)power_setting_get_time_value(POWER_SETTING_TIME_FIELD_END_MINUTE);
+    power_management_settings_t settings = {
+        .auto_lightsleep = lv_obj_has_state(objects.power_setting_scr_lpm_checkbox, LV_STATE_CHECKED),
+        .auto_sleep = lv_obj_has_state(objects.power_setting_scr_auto_sleep_checkbox, LV_STATE_CHECKED),
+        .charge_threshold = (uint8_t)lv_slider_get_value(objects.power_setting_scr_charge_limit_slider),
+        .sleep_start_hour = (uint8_t)power_setting_get_time_value(POWER_SETTING_TIME_FIELD_START_HOUR),
+        .sleep_start_minute = (uint8_t)power_setting_get_time_value(POWER_SETTING_TIME_FIELD_START_MINUTE),
+        .sleep_end_hour = (uint8_t)power_setting_get_time_value(POWER_SETTING_TIME_FIELD_END_HOUR),
+        .sleep_end_minute = (uint8_t)power_setting_get_time_value(POWER_SETTING_TIME_FIELD_END_MINUTE),
+    };
 
     ESP_LOGI(TAG,
-             "unload: auto_lpm=%d, auto_sleep=%d, chg_thr=%ld%%, sleep_period=%02u:%02u-%02u:%02u",
-             auto_lpm,
-             auto_sleep,
-             (long)chg_thr,
-             start_hour,
-             start_minute,
-             end_hour,
-             end_minute);
+             "unload: auto_lpm=%d, auto_sleep=%d, chg_thr=%u%%, sleep_period=%02u:%02u-%02u:%02u",
+             settings.auto_lightsleep,
+             settings.auto_sleep,
+             settings.charge_threshold,
+             settings.sleep_start_hour,
+             settings.sleep_start_minute,
+             settings.sleep_end_hour,
+             settings.sleep_end_minute);
 
-    /* 写入 NVS */
-    nvs_handle_t h;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u8(h, NVS_KEY_AUTO_LPM, auto_lpm ? 1 : 0);
-        nvs_set_u8(h, NVS_KEY_AUTO_SLEEP, auto_sleep ? 1 : 0);
-        nvs_set_u8(h, NVS_KEY_CHG_THR, (uint8_t)chg_thr);
-        nvs_set_u8(h, NVS_KEY_SLEEP_START_HOUR, start_hour);
-        nvs_set_u8(h, NVS_KEY_SLEEP_START_MINUTE, start_minute);
-        nvs_set_u8(h, NVS_KEY_SLEEP_END_HOUR, end_hour);
-        nvs_set_u8(h, NVS_KEY_SLEEP_END_MINUTE, end_minute);
-        nvs_commit(h);
-        nvs_close(h);
-    } else {
-        ESP_LOGE(TAG, "failed to open NVS for write");
+    esp_err_t err = power_management_save_settings(&settings);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "save power settings failed: %s", esp_err_to_name(err));
     }
-
-    /* 立即生效 */
-    power_management_set_auto_lightsleep(auto_lpm);
-    power_management_set_auto_sleep(auto_sleep);
-    power_management_set_charge_threshold((uint8_t)chg_thr);
 }
 
 /* ---- 公共接口 ---- */

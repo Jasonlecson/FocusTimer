@@ -12,15 +12,85 @@ extern "C"
 {
 #endif
 
+/** Default values for power management NVS settings */
+#define POWER_MGMT_DEFAULT_AUTO_LPM false
+#define POWER_MGMT_DEFAULT_AUTO_SLEEP false
+#define POWER_MGMT_DEFAULT_CHG_THRESHOLD 90
+#define POWER_MGMT_DEFAULT_SLEEP_START_HOUR 22
+#define POWER_MGMT_DEFAULT_SLEEP_START_MINUTE 0
+#define POWER_MGMT_DEFAULT_SLEEP_END_HOUR 6
+#define POWER_MGMT_DEFAULT_SLEEP_END_MINUTE 0
+
+/**
+ * @brief Full power-management settings snapshot (NVS-backed)
+ *
+ * Single source of truth for keys shared by UI / BLE / sleep paths.
+ */
+typedef struct
+{
+    bool auto_lightsleep;
+    bool auto_sleep;
+    uint8_t charge_threshold;
+    uint8_t sleep_start_hour;
+    uint8_t sleep_start_minute;
+    uint8_t sleep_end_hour;
+    uint8_t sleep_end_minute;
+} power_management_settings_t;
+
+/**
+ * @brief Sleep-period window only (subset of full settings)
+ */
+typedef struct
+{
+    uint8_t start_hour;
+    uint8_t start_minute;
+    uint8_t end_hour;
+    uint8_t end_minute;
+} power_management_sleep_period_t;
+
 /**
  * @brief 初始化电源管理模块
  *
- * - 从 NVS 读取持久化配置（低功耗模式、自动休眠、充电阈值）
- * - 若 NVS 无记录则使用默认值：低功耗=false, 自动休眠=false, 充电阈值=90
+ * - 从 NVS 读取持久化配置（低功耗模式、自动休眠、充电阈值、休眠时段）
+ * - 若 NVS 无记录则使用默认值
  * - 若低功耗模式已启用，则立即调用 esp_pm_configure
  * - 启动全局屏幕空闲检测，自动在无按键时切换屏幕到 LPM
  */
 esp_err_t power_management_init(void);
+
+/**
+ * @brief Fill settings with compile-time defaults
+ */
+void power_management_get_default_settings(power_management_settings_t *out);
+
+/**
+ * @brief Load all power settings from NVS (missing keys use defaults)
+ */
+esp_err_t power_management_load_settings(power_management_settings_t *out);
+
+/**
+ * @brief Persist all power settings to NVS and apply runtime side-effects
+ *
+ * Updates light-sleep policy, cached getters, and sleep-period fields.
+ */
+esp_err_t power_management_save_settings(const power_management_settings_t *settings);
+
+/**
+ * @brief Load only the configured sleep period from NVS
+ */
+esp_err_t power_management_load_sleep_period(power_management_sleep_period_t *period);
+
+/**
+ * @brief Pure helper: remaining ms inside the configured sleep window
+ *
+ * @return true if now is inside the period and *out_remaining_ms is set;
+ *         false if disabled (start==end) or outside the window.
+ */
+bool power_management_sleep_period_remaining_ms(const power_management_sleep_period_t *period,
+                                                uint8_t hour,
+                                                uint8_t minute,
+                                                uint8_t second,
+                                                uint32_t *out_remaining_ms);
 
 /* ---- 低功耗模式（auto light sleep）---- */
 

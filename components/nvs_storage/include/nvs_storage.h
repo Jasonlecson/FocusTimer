@@ -34,6 +34,29 @@ esp_err_t nvs_storage_get_tracked_date(char *date_buffer, size_t buffer_size);
 esp_err_t nvs_storage_set_daily_counts(uint8_t focus_count, uint8_t nap_count);
 esp_err_t nvs_storage_set_daily_minutes(uint16_t focus_minutes, uint16_t rest_minutes);
 
+/** Default pomodoro stage durations (minutes) */
+#define NVS_STORAGE_DEFAULT_FOCUS_MIN 25
+#define NVS_STORAGE_DEFAULT_REST_MIN 5
+
+/**
+ * @brief Pomodoro timer duration settings (NVS-backed, single source of truth)
+ */
+typedef struct
+{
+    uint8_t focus_min;
+    uint8_t rest_min;
+} nvs_storage_pomodoro_duration_t;
+
+/**
+ * @brief Load focus/rest duration from NVS (0 or missing → defaults)
+ */
+esp_err_t nvs_storage_get_pomodoro_duration(nvs_storage_pomodoro_duration_t *out);
+
+/**
+ * @brief Persist focus/rest duration to NVS
+ */
+esp_err_t nvs_storage_set_pomodoro_duration(const nvs_storage_pomodoro_duration_t *duration);
+
 /**
  * @brief 词汇学习进度结构体（紧凑二进制格式）
  * @note 每个词 2 字节，2078 词共 ~4 KB

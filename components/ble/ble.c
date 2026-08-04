@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <limits.h>
 #include "esp_log.h"
 #include "esp_pm.h"
 #include "nvs_flash.h"
@@ -19,29 +20,12 @@
 #include "nvs_storage.h"
 #include "esp_bt.h"
 #include "pcf85263a.h"
-#include "nvs.h"
 #include "power_management.h"
 
 #define TAG "BLE"
 
-#define POWER_MGMT_NVS_NAMESPACE "power_mgr"
-#define NVS_KEY_AUTO_SLEEP "pm_auto_sleep"
-#define NVS_KEY_AUTO_LPM "pm_auto_lpm"
-#define NVS_KEY_CHG_THR "pm_chg_thr"
-#define NVS_KEY_SLEEP_START_HOUR "pm_sleep_sh"
-#define NVS_KEY_SLEEP_START_MINUTE "pm_sleep_sm"
-#define NVS_KEY_SLEEP_END_HOUR "pm_sleep_eh"
-#define NVS_KEY_SLEEP_END_MINUTE "pm_sleep_em"
-#define DEFAULT_SLEEP_START_HOUR 22
-#define DEFAULT_SLEEP_START_MINUTE 0
-#define DEFAULT_SLEEP_END_HOUR 6
-#define DEFAULT_SLEEP_END_MINUTE 0
-#define DEFAULT_CHARGE_THRESHOLD 90
-#define POMODORO_NVS_NAMESPACE "pomodoro"
-#define NVS_KEY_FOCUS_MIN "focus_min"
-#define NVS_KEY_REST_MIN "rest_min"
-#define DEFAULT_FOCUS_MIN 25
-#define DEFAULT_REST_MIN 5
+/* Cap JSON write payloads (ATT MTU is smaller; defend against oversized mbufs) */
+#define BLE_JSON_WRITE_MAX_LEN 512U
 
 /* Device name advertised over BLE */
 #define BLE_DEVICE_NAME "FocusTimer"
@@ -119,21 +103,6 @@ static ble_datetime_updated_cb_t s_datetime_updated_cb;
 static void *s_datetime_updated_cb_arg;
 static ble_power_settings_updated_cb_t s_power_settings_updated_cb;
 static void *s_power_settings_updated_cb_arg;
-
-typedef struct {
-    uint8_t start_hour;
-    uint8_t start_minute;
-    uint8_t end_hour;
-    uint8_t end_minute;
-    bool low_power;
-    bool auto_sleep;
-    uint8_t charge_threshold;
-} ble_power_settings_t;
-
-typedef struct {
-    uint8_t focus_min;
-    uint8_t rest_min;
-} ble_pomodoro_settings_t;
 
 static void ble_notify_conn_state(bool connected)
 {
@@ -236,8 +205,8 @@ static int ble_handle_send_history_write(struct ble_gatt_access_ctxt *ctxt);
 static int ble_handle_power_settings_write(struct ble_gatt_access_ctxt *ctxt);
 static int ble_handle_pomodoro_settings_write(struct ble_gatt_access_ctxt *ctxt);
 static esp_err_t ble_parse_datetime_json(const char *json, pcf85263a_datetime_t *datetime);
-static esp_err_t ble_parse_power_settings_json(const char *json, ble_power_settings_t *settings);
-static esp_err_t ble_parse_pomodoro_settings_json(const char *json, ble_pomodoro_settings_t *settings);
+static esp_err_t ble_parse_power_settings_json(const char *json, power_management_settings_t *settings);
+static esp_err_t ble_parse_pomodoro_settings_json(const char *json, nvs_storage_pomodoro_duration_t *settings);
 static esp_err_t ble_get_power_settings_json(char *json_buf, size_t json_buf_size, size_t *json_len);
 static esp_err_t ble_get_pomodoro_settings_json(char *json_buf, size_t json_buf_size, size_t *json_len);
 void ble_store_config_init(void);
@@ -262,48 +231,6 @@ static bool ble_json_get_string(const cJSON *object, const char *name, const cha
 
     *value = item->valuestring;
     return true;
-}
-
-static uint8_t ble_nvs_read_u8_default_from(const char *namespace_name, const char *key, uint8_t default_val);
-
-static uint8_t ble_nvs_read_u8_default(const char *key, uint8_t default_val)
-{
-    return ble_nvs_read_u8_default_from(POWER_MGMT_NVS_NAMESPACE, key, default_val);
-}
-
-static uint8_t ble_nvs_read_u8_default_from(const char *namespace_name, const char *key, uint8_t default_val)
-{
-    nvs_handle_t handle;
-    uint8_t value = default_val;
-
-    if (nvs_open(namespace_name, NVS_READONLY, &handle) == ESP_OK) {
-        if (nvs_get_u8(handle, key, &value) != ESP_OK) {
-            value = default_val;
-        }
-        nvs_close(handle);
-    }
-
-    return value;
-}
-
-static esp_err_t ble_nvs_write_pomodoro_settings(const ble_pomodoro_settings_t *settings)
-{
-    nvs_handle_t handle;
-
-    if (settings == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    esp_err_t err = nvs_open(POMODORO_NVS_NAMESPACE, NVS_READWRITE, &handle);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    err = nvs_set_u8(handle, NVS_KEY_FOCUS_MIN, settings->focus_min);
-    err |= nvs_set_u8(handle, NVS_KEY_REST_MIN, settings->rest_min);
-    err |= nvs_commit(handle);
-    nvs_close(handle);
-    return err;
 }
 
 static bool ble_parse_hhmm_string(const char *value, uint8_t *hour, uint8_t *minute)
@@ -331,7 +258,7 @@ static bool ble_parse_hhmm_string(const char *value, uint8_t *hour, uint8_t *min
     return true;
 }
 
-static esp_err_t ble_parse_power_settings_json(const char *json, ble_power_settings_t *settings)
+static esp_err_t ble_parse_power_settings_json(const char *json, power_management_settings_t *settings)
 {
     cJSON *root = NULL;
     const char *start_time = "0000";
@@ -355,7 +282,7 @@ static esp_err_t ble_parse_power_settings_json(const char *json, ble_power_setti
     }
 
     if (!ble_json_get_string(root, "start_time", &start_time) ||
-        !ble_json_get_string(root, "stop_time", &stop_time)||
+        !ble_json_get_string(root, "stop_time", &stop_time) ||
         !ble_json_get_int(root, "low_power", &low_power) ||
         !ble_json_get_int(root, "auto_sleep", &auto_sleep) ||
         !ble_json_get_int(root, "charge_thresh", &charge_threshold)) {
@@ -380,46 +307,35 @@ static esp_err_t ble_parse_power_settings_json(const char *json, ble_power_setti
         return ESP_ERR_INVALID_ARG;
     }
 
-    settings->start_hour = start_hour;
-    settings->start_minute = start_minute;
-    settings->end_hour = stop_hour;
-    settings->end_minute = stop_minute;
-    settings->low_power = low_power != 0;
+    settings->auto_lightsleep = low_power != 0;
     settings->auto_sleep = auto_sleep != 0;
     settings->charge_threshold = (uint8_t)charge_threshold;
+    settings->sleep_start_hour = start_hour;
+    settings->sleep_start_minute = start_minute;
+    settings->sleep_end_hour = stop_hour;
+    settings->sleep_end_minute = stop_minute;
     return ESP_OK;
 }
 
 static esp_err_t ble_get_power_settings_json(char *json_buf, size_t json_buf_size, size_t *json_len)
 {
-    ble_power_settings_t settings = {
-        .start_hour = ble_nvs_read_u8_default(NVS_KEY_SLEEP_START_HOUR, DEFAULT_SLEEP_START_HOUR),
-        .start_minute = ble_nvs_read_u8_default(NVS_KEY_SLEEP_START_MINUTE, DEFAULT_SLEEP_START_MINUTE),
-        .end_hour = ble_nvs_read_u8_default(NVS_KEY_SLEEP_END_HOUR, DEFAULT_SLEEP_END_HOUR),
-        .end_minute = ble_nvs_read_u8_default(NVS_KEY_SLEEP_END_MINUTE, DEFAULT_SLEEP_END_MINUTE),
-        .low_power = power_management_get_auto_lightsleep(),
-        .auto_sleep = power_management_get_auto_sleep(),
-        .charge_threshold = power_management_get_charge_threshold(),
-    };
+    power_management_settings_t settings;
     int written = 0;
 
     if (json_buf == NULL || json_len == NULL || json_buf_size == 0U) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (settings.start_hour > 23) settings.start_hour = 0;
-    if (settings.start_minute > 59) settings.start_minute = 0;
-    if (settings.end_hour > 23) settings.end_hour = 0;
-    if (settings.end_minute > 59) settings.end_minute = 0;
+    (void)power_management_load_settings(&settings);
 
     written = snprintf(json_buf,
                        json_buf_size,
                        "{\"start_time\":\"%02u%02u\",\"stop_time\":\"%02u%02u\",\"low_power\":%u,\"auto_sleep\":%u,\"charge_thresh\":%u}",
-                       settings.start_hour,
-                       settings.start_minute,
-                       settings.end_hour,
-                       settings.end_minute,
-                       settings.low_power ? 1U : 0U,
+                       settings.sleep_start_hour,
+                       settings.sleep_start_minute,
+                       settings.sleep_end_hour,
+                       settings.sleep_end_minute,
+                       settings.auto_lightsleep ? 1U : 0U,
                        settings.auto_sleep ? 1U : 0U,
                        settings.charge_threshold);
     if (written < 0 || (size_t)written >= json_buf_size) {
@@ -430,7 +346,7 @@ static esp_err_t ble_get_power_settings_json(char *json_buf, size_t json_buf_siz
     return ESP_OK;
 }
 
-static esp_err_t ble_parse_pomodoro_settings_json(const char *json, ble_pomodoro_settings_t *settings)
+static esp_err_t ble_parse_pomodoro_settings_json(const char *json, nvs_storage_pomodoro_duration_t *settings)
 {
     cJSON *root = NULL;
     int focus_min = 0;
@@ -468,13 +384,9 @@ static esp_err_t ble_parse_pomodoro_settings_json(const char *json, ble_pomodoro
 
 static esp_err_t ble_get_pomodoro_settings_json(char *json_buf, size_t json_buf_size, size_t *json_len)
 {
-    ble_pomodoro_settings_t settings = {
-        .focus_min = ble_nvs_read_u8_default_from(POMODORO_NVS_NAMESPACE,
-                                                  NVS_KEY_FOCUS_MIN,
-                                                  DEFAULT_FOCUS_MIN),
-        .rest_min = ble_nvs_read_u8_default_from(POMODORO_NVS_NAMESPACE,
-                                                 NVS_KEY_REST_MIN,
-                                                 DEFAULT_REST_MIN),
+    nvs_storage_pomodoro_duration_t settings = {
+        .focus_min = NVS_STORAGE_DEFAULT_FOCUS_MIN,
+        .rest_min = NVS_STORAGE_DEFAULT_REST_MIN,
     };
     int written = 0;
 
@@ -482,12 +394,7 @@ static esp_err_t ble_get_pomodoro_settings_json(char *json_buf, size_t json_buf_
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (settings.focus_min == 0U) {
-        settings.focus_min = DEFAULT_FOCUS_MIN;
-    }
-    if (settings.rest_min == 0U) {
-        settings.rest_min = DEFAULT_REST_MIN;
-    }
+    (void)nvs_storage_get_pomodoro_duration(&settings);
 
     written = snprintf(json_buf,
                        json_buf_size,
@@ -571,7 +478,7 @@ static int ble_handle_datetime_write(struct ble_gatt_access_ctxt *ctxt)
         return BLE_ATT_ERR_UNLIKELY;
     }
 
-    if (payload_len == 0U) {
+    if (payload_len == 0U || payload_len > BLE_JSON_WRITE_MAX_LEN) {
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
 
@@ -612,10 +519,9 @@ static int ble_handle_power_settings_write(struct ble_gatt_access_ctxt *ctxt)
 {
     uint16_t payload_len = OS_MBUF_PKTLEN(ctxt->om);
     char *json_buf = NULL;
-    ble_power_settings_t settings = {0};
-    nvs_handle_t handle;
+    power_management_settings_t settings;
 
-    if (payload_len == 0U) {
+    if (payload_len == 0U || payload_len > BLE_JSON_WRITE_MAX_LEN) {
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
 
@@ -638,40 +544,23 @@ static int ble_handle_power_settings_write(struct ble_gatt_access_ctxt *ctxt)
         return BLE_ATT_ERR_INVALID_PDU;
     }
 
-    err = nvs_open(POWER_MGMT_NVS_NAMESPACE, NVS_READWRITE, &handle);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to open power settings NVS: %s", esp_err_to_name(err));
-        return BLE_ATT_ERR_UNLIKELY;
-    }
-
-    err = nvs_set_u8(handle, NVS_KEY_AUTO_LPM, settings.low_power ? 1U : 0U);
-    err |= nvs_set_u8(handle, NVS_KEY_AUTO_SLEEP, settings.auto_sleep ? 1U : 0U);
-    err |= nvs_set_u8(handle, NVS_KEY_CHG_THR, settings.charge_threshold);
-    err |= nvs_set_u8(handle, NVS_KEY_SLEEP_START_HOUR, settings.start_hour);
-    err |= nvs_set_u8(handle, NVS_KEY_SLEEP_START_MINUTE, settings.start_minute);
-    err |= nvs_set_u8(handle, NVS_KEY_SLEEP_END_HOUR, settings.end_hour);
-    err |= nvs_set_u8(handle, NVS_KEY_SLEEP_END_MINUTE, settings.end_minute);
-    err |= nvs_commit(handle);
-    nvs_close(handle);
+    err = power_management_save_settings(&settings);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to persist power settings: %s", esp_err_to_name(err));
         return BLE_ATT_ERR_UNLIKELY;
     }
 
-    (void)power_management_set_auto_lightsleep(settings.low_power);
-    (void)power_management_set_auto_sleep(settings.auto_sleep);
-    (void)power_management_set_charge_threshold(settings.charge_threshold);
     ble_notify_power_settings_updated();
 
     ESP_LOGI(TAG,
              "Power settings updated over BLE: low_power=%u auto_sleep=%u charge_thresh=%u sleep_period=%02u:%02u-%02u:%02u",
-             settings.low_power ? 1U : 0U,
+             settings.auto_lightsleep ? 1U : 0U,
              settings.auto_sleep ? 1U : 0U,
              settings.charge_threshold,
-             settings.start_hour,
-             settings.start_minute,
-             settings.end_hour,
-             settings.end_minute);
+             settings.sleep_start_hour,
+             settings.sleep_start_minute,
+             settings.sleep_end_hour,
+             settings.sleep_end_minute);
     return 0;
 }
 
@@ -679,9 +568,9 @@ static int ble_handle_pomodoro_settings_write(struct ble_gatt_access_ctxt *ctxt)
 {
     uint16_t payload_len = OS_MBUF_PKTLEN(ctxt->om);
     char *json_buf = NULL;
-    ble_pomodoro_settings_t settings = {0};
+    nvs_storage_pomodoro_duration_t settings = {0};
 
-    if (payload_len == 0U) {
+    if (payload_len == 0U || payload_len > BLE_JSON_WRITE_MAX_LEN) {
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
 
@@ -704,7 +593,7 @@ static int ble_handle_pomodoro_settings_write(struct ble_gatt_access_ctxt *ctxt)
         return BLE_ATT_ERR_INVALID_PDU;
     }
 
-    err = ble_nvs_write_pomodoro_settings(&settings);
+    err = nvs_storage_set_pomodoro_duration(&settings);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to persist pomodoro settings: %s", esp_err_to_name(err));
         return BLE_ATT_ERR_UNLIKELY;

@@ -808,6 +808,76 @@ esp_err_t nvs_storage_set_daily_counts(uint8_t focus_count, uint8_t nap_count)
     return ESP_OK;
 }
 
+#define NVS_KEY_FOCUS_MIN "focus_min"
+#define NVS_KEY_REST_MIN "rest_min"
+
+esp_err_t nvs_storage_get_pomodoro_duration(nvs_storage_pomodoro_duration_t *out)
+{
+    if (out == NULL)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    out->focus_min = NVS_STORAGE_DEFAULT_FOCUS_MIN;
+    out->rest_min = NVS_STORAGE_DEFAULT_REST_MIN;
+
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(NVS_STORAGE_NAMESPACE, NVS_READONLY, &handle);
+    if (err != ESP_OK)
+    {
+        return ESP_OK; /* defaults */
+    }
+
+    uint8_t focus_min = out->focus_min;
+    uint8_t rest_min = out->rest_min;
+    if (nvs_get_u8(handle, NVS_KEY_FOCUS_MIN, &focus_min) != ESP_OK || focus_min == 0U)
+    {
+        focus_min = NVS_STORAGE_DEFAULT_FOCUS_MIN;
+    }
+    if (nvs_get_u8(handle, NVS_KEY_REST_MIN, &rest_min) != ESP_OK || rest_min == 0U)
+    {
+        rest_min = NVS_STORAGE_DEFAULT_REST_MIN;
+    }
+    nvs_close(handle);
+
+    out->focus_min = focus_min;
+    out->rest_min = rest_min;
+    return ESP_OK;
+}
+
+esp_err_t nvs_storage_set_pomodoro_duration(const nvs_storage_pomodoro_duration_t *duration)
+{
+    if (duration == NULL || duration->focus_min == 0U || duration->rest_min == 0U)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(NVS_STORAGE_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "open pomodoro duration nvs failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    err = nvs_set_u8(handle, NVS_KEY_FOCUS_MIN, duration->focus_min);
+    if (err == ESP_OK)
+    {
+        err = nvs_set_u8(handle, NVS_KEY_REST_MIN, duration->rest_min);
+    }
+    if (err == ESP_OK)
+    {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "store pomodoro duration failed: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
 esp_err_t nvs_storage_set_daily_minutes(uint16_t focus_minutes, uint16_t rest_minutes)
 {
     portENTER_CRITICAL(&s_nvs_storage_lock);
