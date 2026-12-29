@@ -1396,62 +1396,55 @@ void create_screen_vocabulary() {
             // vocabulary_scr_word_label (单词)
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.vocabulary_scr_word_label = obj;
-            lv_obj_set_pos(obj, 192, 32);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 0, 28);
+            lv_obj_set_size(obj, 384, 43);
             add_style_label_style(obj);
             lv_obj_set_style_text_font(obj, &ui_font_roboto_condensed_3_40, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_align(obj, LV_ALIGN_TOP_MID, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_pad_top(obj, 28, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_label_set_text(obj, "Loading...");
         }
         {
             // vocabulary_scr_phonetic_label (音标)
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.vocabulary_scr_phonetic_label = obj;
-            lv_obj_set_pos(obj, 192, 78);
-            lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 0, 70);
+            lv_obj_set_size(obj, 384, 23);
             add_style_label_style(obj);
             lv_obj_set_style_text_font(obj, &ui_font_ipa_20, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_align(obj, LV_ALIGN_TOP_MID, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_pad_top(obj, 72, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
             lv_label_set_text(obj, "");
         }
         {
-            // vocabulary_scr_meaning_label (释义 - 可触摸翻转)
+            // vocabulary_scr_meaning_label (释义 - 中键翻转)
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.vocabulary_scr_meaning_label = obj;
-            lv_obj_set_pos(obj, 192, 100);
-            lv_obj_set_size(obj, 260, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 12, 92);
+            lv_obj_set_size(obj, 360, 24);
             add_style_label_style(obj);
             lv_obj_set_style_text_font(obj, &ui_font_siyuanheiti_16, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_align(obj, LV_ALIGN_TOP_MID, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_pad_top(obj, 96, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_add_event_cb(obj, action_vocabulary_scr_meaning_label, LV_EVENT_SHORT_CLICKED, (void *)0);
-            lv_label_set_text(obj, "touch to show");
+            lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
+            lv_label_set_text(obj, "按中键显示释义");
         }
         {
             // vocabulary_scr_example_label (例句)
             lv_obj_t *obj = lv_label_create(parent_obj);
             objects.vocabulary_scr_example_label = obj;
-            lv_obj_set_pos(obj, 192, 120);
-            lv_obj_set_size(obj, 340, LV_SIZE_CONTENT);
+            lv_obj_set_pos(obj, 12, 114);
+            lv_obj_set_size(obj, 360, 19);
             add_style_label_style(obj);
             lv_obj_set_style_text_font(obj, &ui_font_siyuanheiti_16, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_align(obj, LV_ALIGN_TOP_MID, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_pad_top(obj, 116, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_label_set_long_mode(obj, LV_LABEL_LONG_DOT);
             lv_label_set_text(obj, "");
         }
         {
             // vocabulary_scr_unknown_btn (不认识)
             lv_obj_t *obj = lv_button_create(parent_obj);
             objects.vocabulary_scr_unknown_btn = obj;
-            lv_obj_set_pos(obj, 20, 130);
-            lv_obj_set_size(obj, 80, 32);
+            lv_obj_set_pos(obj, 18, 138);
+            lv_obj_set_size(obj, 80, 28);
             lv_obj_add_event_cb(obj, action_vocabulary_scr_unknown_btn, LV_EVENT_SHORT_CLICKED, (void *)0);
             add_style_btn_style(obj);
             {
@@ -1471,8 +1464,8 @@ void create_screen_vocabulary() {
             // vocabulary_scr_known_btn (认识)
             lv_obj_t *obj = lv_button_create(parent_obj);
             objects.vocabulary_scr_known_btn = obj;
-            lv_obj_set_pos(obj, 284, 130);
-            lv_obj_set_size(obj, 80, 32);
+            lv_obj_set_pos(obj, 286, 138);
+            lv_obj_set_size(obj, 80, 28);
             lv_obj_add_event_cb(obj, action_vocabulary_scr_known_btn, LV_EVENT_SHORT_CLICKED, (void *)0);
             add_style_btn_style(obj);
             {

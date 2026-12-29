@@ -59,17 +59,23 @@ esp_err_t nvs_storage_set_pomodoro_duration(const nvs_storage_pomodoro_duration_
 
 /**
  * @brief 词汇学习进度结构体（紧凑二进制格式）
- * @note 每个词 2 字节，2078 词共 ~4 KB
+ * @note 每个词 3 字节，2078 词共 ~6.1 KB。
+ *       兼容旧版 2 字节格式（{level, review_day}）：加载时自动迁移，
+ *       旧格式的 review_day 从未累加，迁移后 last_review_day 记为 0（视为从未记录）。
  */
 typedef struct __attribute__((packed))
 {
-    uint8_t level;        /**< 学习等级 (0=新词, 1=学习中, 2=熟悉, 3=掌握) */
-    uint8_t review_day;   /**< 距上次复习的天数 */
+    uint8_t level;             /**< 学习等级 (0=新词, 1=学习中, 2=熟悉, 3=掌握) */
+    uint16_t last_review_day;  /**< 上次复习日期（自 2000-01-01 起的天数，0=从未复习） */
 } nvs_storage_vocab_progress_t;
+
+/** 旧版进度条目大小（2 字节，仅用于加载时兼容迁移） */
+#define VOCAB_LEGACY_ENTRY_SIZE 2U
 
 /**
  * @brief 词汇进度分块存储参数
- * @note 每块 64 词 = 128 字节，降低 NVS 单次写入量（整体重写 4KB → 改动块 128B）
+ * @note 每块 64 词 = 192 字节（旧版 2 字节/词时为 128 字节），
+ *       降低 NVS 单次写入量（整体重写 6KB → 改动块 192B）
  */
 #define VOCAB_BLOCK_SIZE 64
 

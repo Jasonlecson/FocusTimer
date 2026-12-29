@@ -368,11 +368,3 @@ void action_vocabulary_scr_unknown_btn(lv_event_t *e)
     }
 }
 
-void action_vocabulary_scr_meaning_label(lv_event_t *e)
-{
-    lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_SHORT_CLICKED)
-    {
-        vocabulary_toggle_meaning();
-    }
-}

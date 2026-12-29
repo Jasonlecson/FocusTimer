@@ -900,7 +900,8 @@ esp_err_t nvs_storage_set_daily_minutes(uint16_t focus_minutes, uint16_t rest_mi
 
 static void vocab_block_key(uint32_t block_index, char *buf, size_t buf_size)
 {
-    snprintf(buf, buf_size, "%s%02u", VocabBlockKeyPrefix, (unsigned int)block_index);
+    /* 当前词库 2078 词仅 33 块，键名固定两位足够；取模同时消除 -O2 下的格式截断告警 */
+    snprintf(buf, buf_size, "%s%02u", VocabBlockKeyPrefix, (unsigned int)(block_index % 100U));
 }
 
 static uint32_t vocab_block_count(uint32_t word_count)
@@ -924,6 +925,7 @@ esp_err_t nvs_storage_load_vocab_progress(nvs_storage_vocab_progress_t *progress
 
     uint32_t blocks = vocab_block_count(word_count);
     bool any_loaded = false;
+    bool migrated = false;
 
     for (uint32_t b = 0; b < blocks; b++)
     {
@@ -937,15 +939,42 @@ esp_err_t nvs_storage_load_vocab_progress(nvs_storage_vocab_progress_t *progress
         char key[VocabBlockKeyLen];
         vocab_block_key(b, key, sizeof(key));
 
-        size_t required = count * sizeof(nvs_storage_vocab_progress_t);
+        const size_t expected = count * sizeof(nvs_storage_vocab_progress_t);
+        size_t required = expected;
         esp_err_t blk_err = nvs_get_blob(handle, key, &progress[start], &required);
         if (blk_err == ESP_OK)
         {
+            if (required == expected)
+            {
+                /* 当前格式，直接使用 */
+            }
+            else if (required == count * VOCAB_LEGACY_ENTRY_SIZE)
+            {
+                /* 旧版 2 字节格式 {level, review_day}：原地倒序转换为新格式（3 字节/词）
+                   旧 review_day 从未累加，迁移后 last_review_day=0（下次进入视为到期） */
+                uint8_t *base = (uint8_t *)&progress[start];
+                for (uint32_t i = count; i-- > 0;)
+                {
+                    uint8_t legacy_level = base[i * VOCAB_LEGACY_ENTRY_SIZE];
+                    uint8_t *dst = base + i * sizeof(nvs_storage_vocab_progress_t);
+                    dst[0] = legacy_level;
+                    dst[1] = 0;
+                    dst[2] = 0;
+                }
+                migrated = true;
+            }
+            else
+            {
+                ESP_LOGE(TAG, "vocab block %u unexpected size %u (expected %u)",
+                         (unsigned int)b, (unsigned int)required, (unsigned int)expected);
+                err = ESP_ERR_INVALID_SIZE;
+                break;
+            }
             any_loaded = true;
         }
         else if (blk_err == ESP_ERR_NVS_NOT_FOUND)
         {
-            memset(&progress[start], 0, required);
+            memset(&progress[start], 0, expected);
         }
         else
         {
@@ -956,6 +985,11 @@ esp_err_t nvs_storage_load_vocab_progress(nvs_storage_vocab_progress_t *progress
     }
 
     nvs_close(handle);
+
+    if (migrated)
+    {
+        ESP_LOGI(TAG, "vocab progress migrated from legacy 2-byte format");
+    }
 
     if (!any_loaded && err == ESP_OK)
     {
