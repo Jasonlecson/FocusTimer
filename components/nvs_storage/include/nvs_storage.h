@@ -106,6 +106,28 @@ esp_err_t nvs_storage_save_vocab_block(uint32_t block_index,
                                        const nvs_storage_vocab_progress_t *block_data,
                                        uint32_t block_word_count);
 
+/**
+ * @brief 电子书阅读进度（记住上次打开的书与页码）
+ */
+#define NVS_STORAGE_EBOOK_NAME_LEN 64
+
+typedef struct __attribute__((packed))
+{
+    char book[NVS_STORAGE_EBOOK_NAME_LEN]; /**< 上次阅读的文件名（含扩展名） */
+    uint32_t page;                          /**< 上次阅读的页码（0 起） */
+} nvs_storage_ebook_progress_t;
+
+/**
+ * @brief 加载电子书阅读进度
+ * @return ESP_OK 成功，ESP_ERR_NVS_NOT_FOUND 无记录
+ */
+esp_err_t nvs_storage_load_ebook_progress(nvs_storage_ebook_progress_t *progress);
+
+/**
+ * @brief 保存电子书阅读进度
+ */
+esp_err_t nvs_storage_save_ebook_progress(const nvs_storage_ebook_progress_t *progress);
+
 #ifdef __cplusplus
 }
 #endif
