@@ -34,13 +34,21 @@ static bool s_center_key_long_press_pending = false;
 static lvgl_indev_long_press_cb_t s_long_press_cb = NULL;
 #define CENTER_KEY_LONG_PRESS_MS 1000U
 
+/* 中键短按直接回调（用于单词学习等场景） */
+static lvgl_indev_short_press_cb_t s_short_press_cb = NULL;
+static bool s_center_key_short_press_pending = false;
+
+/* 中键按下立即回调（用于游戏等需要零延迟响应的场景） */
+static lvgl_indev_short_press_cb_t s_center_down_cb = NULL;
+static bool s_center_key_down_pending = false;
+
 /* 左右键直接动作屏幕（用于单词学习等场景） */
 static lv_obj_t *s_lr_action_screen = NULL;
 static lvgl_indev_lr_action_cb_t s_lr_left_cb = NULL;
 static lvgl_indev_lr_action_cb_t s_lr_right_cb = NULL;
 static lv_indev_read_cb_t s_original_encoder_read_cb = NULL;
 static lv_indev_t *s_encoder_indev = NULL;
-#define MAX_PAGES 10
+#define MAX_PAGES 12
 #define MAX_ITEMS_PER_PAGE 30
 
 typedef struct
@@ -127,9 +135,9 @@ static void scan_and_save_focusables(lv_obj_t *parent, page_focus_t *page)
     {
         lv_obj_t *child = lv_obj_get_child(parent, i);
 
-        // 获取控件的类，排除 label 和 image 等通常不需要获取焦点的静态组件
+        // 获取控件的类，排除 label、image 与基础容器（横向分页容器等）等不需要获取焦点的组件
         const lv_obj_class_t *clz = lv_obj_get_class(child);
-        if (clz != &lv_label_class && clz != &lv_image_class)
+        if (clz != &lv_label_class && clz != &lv_image_class && clz != &lv_obj_class)
         {
             // 如果对象是可点击的，或者是输入框、列表等类型的交互组件
             if (lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE) ||
@@ -261,6 +269,8 @@ static void encoder_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
     bool fire_long_press = false;
+    bool fire_short_press = false;
+    bool fire_center_down = false;
 
     taskENTER_CRITICAL(&s_enc_lock);
 
@@ -305,11 +315,33 @@ static void encoder_read(lv_indev_t *indev, lv_indev_data_t *data)
         fire_long_press = true;
     }
 
+    if (s_center_key_short_press_pending)
+    {
+        s_center_key_short_press_pending = false;
+        fire_short_press = true;
+    }
+
+    if (s_center_key_down_pending)
+    {
+        s_center_key_down_pending = false;
+        fire_center_down = true;
+    }
+
     taskEXIT_CRITICAL(&s_enc_lock);
+
+    if (fire_center_down && s_center_down_cb)
+    {
+        s_center_down_cb();
+    }
 
     if (fire_long_press && s_long_press_cb)
     {
         s_long_press_cb();
+    }
+
+    if (fire_short_press && s_short_press_cb)
+    {
+        s_short_press_cb();
     }
 }
 
@@ -323,6 +355,11 @@ static void encoder_read_wrapper(lv_indev_t *indev, lv_indev_data_t *data)
 
     if (s_lr_action_screen != NULL && lv_screen_active() == s_lr_action_screen)
     {
+        /* 已注册中键短按回调时，屏蔽 LVGL 焦点控件的按压状态，避免误触焦点控件 */
+        if (s_short_press_cb != NULL && data->state == LV_INDEV_STATE_PRESSED)
+        {
+            data->state = LV_INDEV_STATE_RELEASED;
+        }
         if (data->enc_diff < 0 && s_lr_left_cb)
         {
             s_lr_left_cb();
@@ -373,10 +410,19 @@ void aw_touch_key_event_cb(uint8_t key_index, bool pressed, void *user_ctx)
                 }
                 else
                 {
-                    /* 短按：清除多余的 pending click，保留 1 个 */
-                    if (s_center_key_pending_clicks > 1)
+                    if (s_short_press_cb != NULL)
                     {
-                        s_center_key_pending_clicks = 1;
+                        /* 短按：转交短按回调，不触发 LVGL 焦点控件点击 */
+                        s_center_key_pending_clicks = 0;
+                        s_center_key_short_press_pending = true;
+                    }
+                    else
+                    {
+                        /* 短按：清除多余的 pending click，保留 1 个 */
+                        if (s_center_key_pending_clicks > 1)
+                        {
+                            s_center_key_pending_clicks = 1;
+                        }
                     }
                 }
             }
@@ -389,9 +435,18 @@ void aw_touch_key_event_cb(uint8_t key_index, bool pressed, void *user_ctx)
     {
         if (key_index == TOUCH_KEY_SELECT_INDEX)
         {
-            /* 中键按下：记录时间戳，立即入队 click（短按时释放不取消） */
+            /* 中键按下：记录时间戳
+             * - 注册了按下立即回调时，只标记按下事件（不触发 LVGL 点击/短按）
+             * - 否则立即入队 click（短按时释放不取消） */
             s_center_key_press_time_ms = esp_timer_get_time() / 1000;
-            queue_center_key_click_locked();
+            if (s_center_down_cb != NULL)
+            {
+                s_center_key_down_pending = true;
+            }
+            else
+            {
+                queue_center_key_click_locked();
+            }
         }
         else
         {
@@ -406,6 +461,28 @@ void aw_touch_key_event_cb(uint8_t key_index, bool pressed, void *user_ctx)
 void lvgl_indev_register_long_press_cb(lvgl_indev_long_press_cb_t cb)
 {
     s_long_press_cb = cb;
+}
+
+void lvgl_indev_register_short_press_cb(lvgl_indev_short_press_cb_t cb)
+{
+    taskENTER_CRITICAL(&s_enc_lock);
+    s_short_press_cb = cb;
+    if (cb == NULL)
+    {
+        s_center_key_short_press_pending = false;
+    }
+    taskEXIT_CRITICAL(&s_enc_lock);
+}
+
+void lvgl_indev_register_center_down_cb(lvgl_indev_short_press_cb_t cb)
+{
+    taskENTER_CRITICAL(&s_enc_lock);
+    s_center_down_cb = cb;
+    if (cb == NULL)
+    {
+        s_center_key_down_pending = false;
+    }
+    taskEXIT_CRITICAL(&s_enc_lock);
 }
 
 void lvgl_indev_init()
