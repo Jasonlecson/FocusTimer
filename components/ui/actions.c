@@ -19,6 +19,9 @@
 #include "power_setting_screen_calls.h"
 #include "data_sync_screen_calls.h"
 #include "vocabulary_screen_calls.h"
+#include "game_zone.h"
+
+#include <stdint.h>
 
 extern esp_lcd_panel_handle_t panel_handle;
 
@@ -326,6 +329,20 @@ void action_submain_scr_enter_vocabulary_btn(lv_event_t *e)
             return;
         }
         lv_screen_load_anim(objects.vocabulary, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+    }
+}
+
+void action_submain_scr_game_btn(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_SHORT_CLICKED)
+    {
+        if (ui_action_blocked_by_message_modal())
+        {
+            return;
+        }
+        int game_index = (int)(intptr_t)lv_event_get_user_data(e);
+        game_zone_open(game_index);
     }
 }
 

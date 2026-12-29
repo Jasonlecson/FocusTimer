@@ -9,6 +9,9 @@
 #include "ui.h"
 #include "ui_font_ipa_20.h"
 #include "vocabulary_screen_calls.h"
+#include "submain_nav.h"
+
+#include <stdint.h>
 
 #include <string.h>
 
@@ -176,8 +179,32 @@ void create_screen_sub_main() {
     lv_obj_set_size(obj, 384, 168);
     lv_obj_add_event_cb(obj, action_submain_scr, LV_EVENT_SCREEN_LOAD_START, (void *)0);
     add_style_screen_style_dark(obj);
+
+    lv_obj_t *pages = lv_obj_create(obj);
+    lv_obj_remove_style_all(pages);
+    lv_obj_set_pos(pages, 0, 0);
+    lv_obj_set_size(pages, 384, 168);
+    lv_obj_remove_flag(pages, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(pages, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(pages, LV_DIR_HOR);
+    lv_obj_set_scrollbar_mode(pages, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_remove_flag(pages, LV_OBJ_FLAG_SCROLL_ELASTIC);
+    lv_obj_set_style_bg_opa(pages, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(pages, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_all(pages, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_radius(pages, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    lv_obj_t *page1 = lv_obj_create(pages);
+    lv_obj_remove_style_all(page1);
+    lv_obj_set_pos(page1, 0, 0);
+    lv_obj_set_size(page1, 384, 168);
+    lv_obj_remove_flag(page1, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(page1, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(page1, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(page1, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_all(page1, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
     {
-        lv_obj_t *parent_obj = obj;
+        lv_obj_t *parent_obj = page1;
         {
             // submain_back_to_main_btn
             lv_obj_t *obj = lv_button_create(parent_obj);
@@ -390,6 +417,82 @@ void create_screen_sub_main() {
         }
     }
     
+    lv_obj_t *page2 = lv_obj_create(pages);
+    lv_obj_remove_style_all(page2);
+    lv_obj_set_pos(page2, 384, 0);
+    lv_obj_set_size(page2, 384, 168);
+    lv_obj_remove_flag(page2, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(page2, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(page2, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(page2, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_pad_all(page2, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+    {
+        lv_obj_t *parent_obj = page2;
+        static const struct {
+            const char *icon;
+            const char *name;
+            int x;
+            int y;
+            int game_index;
+        } game_tiles[4] = {
+            {"\xEF\x80\x89", "打砖块", 12, 32, 0},
+            {"\xEF\x92\xBA", "Flappy Bird", 204, 32, 1},
+            {"\xEF\x89\x8D", "记忆翻牌", 12, 90, 2},
+            {"\xEF\xA2\x91", "单词四选一", 204, 90, 3},
+        };
+        for (int i = 0; i < 4; i++)
+        {
+            lv_obj_t *btn = lv_button_create(parent_obj);
+            lv_obj_set_pos(btn, game_tiles[i].x, game_tiles[i].y);
+            lv_obj_set_size(btn, 168, 54);
+            lv_obj_add_event_cb(btn, action_submain_scr_game_btn, LV_EVENT_SHORT_CLICKED,
+                                (void *)(uintptr_t)game_tiles[i].game_index);
+            add_style_btn_style(btn);
+            {
+                lv_obj_t *icon = lv_label_create(btn);
+                lv_obj_set_size(icon, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                add_style_btn_label_style(icon);
+                lv_obj_set_style_text_font(icon, &ui_font_custom_symbol_solid_26, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_align(icon, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_translate_y(icon, -10, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_label_set_text(icon, game_tiles[i].icon);
+            }
+            {
+                lv_obj_t *lbl = lv_label_create(btn);
+                lv_obj_set_size(lbl, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                add_style_btn_label_style(lbl);
+                lv_obj_set_style_text_font(lbl, &ui_font_siyuanheiti_20, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_align(lbl, LV_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_translate_y(lbl, 12, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_label_set_text(lbl, game_tiles[i].name);
+            }
+        }
+    }
+
+    lv_obj_t *dot1 = lv_obj_create(obj);
+    lv_obj_remove_style_all(dot1);
+    lv_obj_set_pos(dot1, 181, 154);
+    lv_obj_set_size(dot1, 6, 6);
+    lv_obj_remove_flag(dot1, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(dot1, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(dot1, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(dot1, lv_color_hex(0xff000000), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(dot1, lv_color_hex(0xff000000), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(dot1, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    lv_obj_t *dot2 = lv_obj_create(obj);
+    lv_obj_remove_style_all(dot2);
+    lv_obj_set_pos(dot2, 197, 154);
+    lv_obj_set_size(dot2, 6, 6);
+    lv_obj_remove_flag(dot2, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(dot2, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_opa(dot2, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(dot2, lv_color_hex(0xffffffff), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(dot2, lv_color_hex(0xff000000), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(dot2, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    submain_nav_bind(pages, dot1, dot2);
+
     tick_screen_sub_main();
 }
 
