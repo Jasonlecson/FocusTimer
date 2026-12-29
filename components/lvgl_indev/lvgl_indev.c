@@ -503,4 +503,10 @@ void lvgl_indev_init()
     s_encoder_indev = indev;
     lv_indev_set_read_cb(indev, encoder_read_wrapper);
     lv_indev_set_group(indev, g_encoder_group); // 将编码器输入设备与组关联
+    /* 按键采样周期从默认的 LV_DEF_REFR_PERIOD(20ms) 缩短到 10ms，降低操作延迟 */
+    lv_timer_t *read_timer = lv_indev_get_read_timer(indev);
+    if (read_timer != NULL)
+    {
+        lv_timer_set_period(read_timer, 10);
+    }
 }

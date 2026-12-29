@@ -686,8 +686,10 @@ void imu_start_flip_detection_task(void)
 {
     if (flip_detection_task_handle == NULL)
     {
-        xTaskCreate(flip_detection_task, "imu_flip_detection", 4096, NULL, 3, &flip_detection_task_handle);
-        // ESP_LOGI(LOG_TAG, "Flip detection task created");
+        if (xTaskCreate(flip_detection_task, "imu_flip_detection", 4096, NULL, 3, &flip_detection_task_handle) != pdPASS)
+        {
+            ESP_LOGE(LOG_TAG, "Failed to create flip detection task");
+        }
     }
 }
 

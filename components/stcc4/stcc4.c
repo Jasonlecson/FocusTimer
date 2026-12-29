@@ -525,8 +525,14 @@ void stcc4_start_measurement_task()
     }
     if (stcc4_task_handle == NULL)
     {
-        xTaskCreate(stcc4_measurement_task, "stcc4_measurement_task", 2536, NULL, 5, &stcc4_task_handle);
-        ESP_LOGI(LOG_TAG, "STCC4 measurement task started");
+        if (xTaskCreate(stcc4_measurement_task, "stcc4_measurement_task", 2536, NULL, 5, &stcc4_task_handle) != pdPASS)
+        {
+            ESP_LOGE(LOG_TAG, "Failed to create STCC4 measurement task");
+        }
+        else
+        {
+            ESP_LOGI(LOG_TAG, "STCC4 measurement task started");
+        }
     }
 }
 

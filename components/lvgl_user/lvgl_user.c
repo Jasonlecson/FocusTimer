@@ -301,7 +301,10 @@ static void lvgl_user_init_common(esp_lcd_panel_handle_t panel_handle,
         ESP_ERROR_CHECK(esp_timer_start_periodic(lvgl_tick_timer, LVGL_TICK_PERIOD_MS * 1000));
 
         ESP_LOGI(TAG, "Create LVGL task");
-        xTaskCreate(lvgl_port_task, "LVGL", 8 * 1024, NULL, 2, NULL);
+        if (xTaskCreate(lvgl_port_task, "LVGL", 8 * 1024, NULL, 2, NULL) != pdPASS)
+        {
+            ESP_LOGE(TAG, "Failed to create LVGL task");
+        }
     }
 }
 
