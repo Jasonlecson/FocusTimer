@@ -10,6 +10,7 @@
 #include "lvgl.h"
 #include "ui.h"
 #include "screens.h"
+#include "ui_nav.h"
 
 #include "spi_shared_lock.h"
 #include "lvgl_user.h"
@@ -72,7 +73,7 @@ void app_main(void)
     power_management_register_panel(panel_handle);
     ESP_ERROR_CHECK_WITHOUT_ABORT(power_management_init());
     _lock_acquire(&lvgl_api_lock);
-    create_screens();
+    ui_nav_init();
     lv_scr_load(objects.main);
     lvgl_indev_init();
     _lock_release(&lvgl_api_lock);
@@ -92,12 +93,13 @@ void app_main(void)
         esp_lcd_panel_st7305_set_power_mode(panel_handle, ST7305_PWR_MODE_HPM);
         /* 正常启动：显示启动画面 */
         _lock_acquire(&lvgl_api_lock);
-        lv_scr_load_anim(objects.start, LV_SCR_LOAD_ANIM_NONE, 0, 0, false);
+        ui_screen_ensure(SCREEN_ID_START);
+        lv_screen_load_anim(objects.start, LV_SCREEN_LOAD_ANIM_NONE, 0, 0, false);
         _lock_release(&lvgl_api_lock);
         ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle, true));
         vTaskDelay(pdMS_TO_TICKS(1000));
         _lock_acquire(&lvgl_api_lock);
-        lv_scr_load_anim(objects.main, LV_SCR_LOAD_ANIM_OVER_BOTTOM, 300, 0, true);
+        ui_nav_to(SCREEN_ID_MAIN, LV_SCREEN_LOAD_ANIM_OVER_BOTTOM, 150, true);
         _lock_release(&lvgl_api_lock);
     }
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle, true));

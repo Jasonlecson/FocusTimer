@@ -27,6 +27,7 @@
 #include "nvs_storage.h"
 #include "pcf85263a.h"
 #include "screens.h"
+#include "ui_nav.h"
 
 static const char *TAG = "vocab";
 
@@ -498,8 +499,8 @@ static void vocab_show_completion(void)
 
 static void vocabulary_long_press_cb(void)
 {
-    /* 在 encoder_read 中调用，同属 LVGL 任务上下文，锁已被持有 */
-    lv_screen_load_anim(objects.main, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 200, 0, false);
+    /* 在 encoder_read 中调用，同属 LVGL 任务上下文，锁已被持有；返回二级菜单图标页并释放背单词页 */
+    ui_nav_to(SCREEN_ID_SUB_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, true);
 }
 
 /* ========== 中键短按显示/隐藏释义回调 ========== */

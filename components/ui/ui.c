@@ -1,32 +1,24 @@
 #include "ui.h"
 #include "screens.h"
+#include "ui_nav.h"
 #include "images.h"
 #include "actions.h"
 #include "vars.h"
 
 #include <string.h>
 
-static int16_t currentScreen = -1;
-
-static lv_obj_t *getLvglObjectFromIndex(int32_t index) {
-    if (index == -1) {
-        return 0;
-    }
-    return ((lv_obj_t **)&objects)[index];
+void loadScreen(enum ScreensEnum screenId)
+{
+    ui_nav_to(screenId, LV_SCREEN_LOAD_ANIM_FADE_IN, 150, false);
 }
 
-void loadScreen(enum ScreensEnum screenId) {
-    currentScreen = screenId - 1;
-    lv_obj_t *screen = getLvglObjectFromIndex(currentScreen);
-    lv_scr_load_anim(screen, LV_SCR_LOAD_ANIM_FADE_IN, 200, 0, false);
-}
-
-void ui_init() {
-    create_screens();
+void ui_init(void)
+{
+    ui_nav_init();
     loadScreen(SCREEN_ID_START);
-
 }
 
-void ui_tick() {
-    tick_screen(currentScreen);
+void ui_tick(void)
+{
+    tick_screen_by_id(SCREEN_ID_MAIN);
 }

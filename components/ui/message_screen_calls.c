@@ -2,6 +2,7 @@
 
 #include "screens.h"
 #include "message_screen_calls.h"
+#include "ui_nav.h"
 
 static lv_obj_t *s_previous_screen = NULL;
 static message_screen_confirm_cb_t s_confirm_cb = NULL;
@@ -57,7 +58,7 @@ void message_screen_show(void)
 		s_previous_screen = current_screen;
 	}
 
-	if (objects.message != NULL)
+	if (ui_screen_ensure(SCREEN_ID_MESSAGE) != NULL)
 	{
 		s_is_modal_active = true;
 		lv_screen_load_anim(objects.message, LV_SCREEN_LOAD_ANIM_FADE_ON, 120, 0, false);

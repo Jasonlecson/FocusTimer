@@ -161,6 +161,9 @@ void add_style_checkbox_style(lv_obj_t *obj) {
     (void)obj;
     lv_obj_add_style(obj, get_style_checkbox_style_MAIN_DEFAULT(), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_add_style(obj, get_style_checkbox_style_MAIN_FOCUS_KEY(), LV_PART_MAIN | LV_STATE_FOCUS_KEY);
+    /* 手动恢复焦点时只有 LV_STATE_FOCUSED，需要同步提供高亮 */
+    lv_obj_add_style(obj, get_style_checkbox_style_MAIN_FOCUS_KEY(), LV_PART_MAIN | LV_STATE_FOCUSED);
+    lv_obj_add_style(obj, get_style_checkbox_style_INDICATOR_FOCUS_KEY(), LV_PART_INDICATOR | LV_STATE_FOCUSED);
     lv_obj_add_style(obj, get_style_checkbox_style_INDICATOR_DEFAULT(), LV_PART_INDICATOR | LV_STATE_DEFAULT);
     lv_obj_add_style(obj, get_style_checkbox_style_INDICATOR_CHECKED(), LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_add_style(obj, get_style_checkbox_style_INDICATOR_FOCUS_KEY(), LV_PART_INDICATOR | LV_STATE_FOCUS_KEY);
@@ -170,6 +173,8 @@ void remove_style_checkbox_style(lv_obj_t *obj) {
     (void)obj;
     lv_obj_remove_style(obj, get_style_checkbox_style_MAIN_DEFAULT(), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_remove_style(obj, get_style_checkbox_style_MAIN_FOCUS_KEY(), LV_PART_MAIN | LV_STATE_FOCUS_KEY);
+    lv_obj_remove_style(obj, get_style_checkbox_style_MAIN_FOCUS_KEY(), LV_PART_MAIN | LV_STATE_FOCUSED);
+    lv_obj_remove_style(obj, get_style_checkbox_style_INDICATOR_FOCUS_KEY(), LV_PART_INDICATOR | LV_STATE_FOCUSED);
     lv_obj_remove_style(obj, get_style_checkbox_style_INDICATOR_DEFAULT(), LV_PART_INDICATOR | LV_STATE_DEFAULT);
     lv_obj_remove_style(obj, get_style_checkbox_style_INDICATOR_CHECKED(), LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_remove_style(obj, get_style_checkbox_style_INDICATOR_FOCUS_KEY(), LV_PART_INDICATOR | LV_STATE_FOCUS_KEY);
@@ -345,6 +350,8 @@ void add_style_progress_bar_style(lv_obj_t *obj) {
     (void)obj;
     lv_obj_add_style(obj, get_style_progress_bar_style_MAIN_DEFAULT(), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_add_style(obj, get_style_progress_bar_style_MAIN_FOCUS_KEY(), LV_PART_MAIN | LV_STATE_FOCUS_KEY);
+    /* 手动恢复焦点时只有 LV_STATE_FOCUSED，需要同步提供高亮 */
+    lv_obj_add_style(obj, get_style_progress_bar_style_MAIN_FOCUS_KEY(), LV_PART_MAIN | LV_STATE_FOCUSED);
     lv_obj_add_style(obj, get_style_progress_bar_style_MAIN_EDITED(), LV_PART_MAIN | LV_STATE_EDITED);
     lv_obj_add_style(obj, get_style_progress_bar_style_INDICATOR_DEFAULT(), LV_PART_INDICATOR | LV_STATE_DEFAULT);
     lv_obj_add_style(obj, get_style_progress_bar_style_KNOB_DEFAULT(), LV_PART_KNOB | LV_STATE_DEFAULT);
@@ -354,6 +361,7 @@ void remove_style_progress_bar_style(lv_obj_t *obj) {
     (void)obj;
     lv_obj_remove_style(obj, get_style_progress_bar_style_MAIN_DEFAULT(), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_remove_style(obj, get_style_progress_bar_style_MAIN_FOCUS_KEY(), LV_PART_MAIN | LV_STATE_FOCUS_KEY);
+    lv_obj_remove_style(obj, get_style_progress_bar_style_MAIN_FOCUS_KEY(), LV_PART_MAIN | LV_STATE_FOCUSED);
     lv_obj_remove_style(obj, get_style_progress_bar_style_MAIN_EDITED(), LV_PART_MAIN | LV_STATE_EDITED);
     lv_obj_remove_style(obj, get_style_progress_bar_style_INDICATOR_DEFAULT(), LV_PART_INDICATOR | LV_STATE_DEFAULT);
     lv_obj_remove_style(obj, get_style_progress_bar_style_KNOB_DEFAULT(), LV_PART_KNOB | LV_STATE_DEFAULT);

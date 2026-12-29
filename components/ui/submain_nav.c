@@ -16,6 +16,7 @@
 
 static lv_obj_t *s_pages = NULL;
 static lv_obj_t *s_dots[SUBMAIN_PAGE_COUNT] = {NULL, NULL};
+static lv_obj_t *s_page_label = NULL;
 
 static void submain_nav_show_page(int page, bool animate)
 {
@@ -40,8 +41,19 @@ static void submain_nav_show_page(int page, bool animate)
         {
             continue;
         }
-        lv_obj_set_style_bg_color(s_dots[i],
-                                  lv_color_hex((i == page) ? 0xff000000U : 0xffffffffU), 0);
+        bool active = (i == page);
+        int center = 184 + i * 16;
+        /* 当前页：12x4 实心胶囊；其它页：4x4 空心圆点 */
+        lv_obj_set_size(s_dots[i], active ? 12 : 4, 4);
+        lv_obj_set_pos(s_dots[i], center - (active ? 6 : 2), 154);
+        lv_obj_set_style_radius(s_dots[i], active ? 2 : LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(s_dots[i], lv_color_hex(active ? 0xff000000U : 0xffffffffU), 0);
+        lv_obj_set_style_border_width(s_dots[i], active ? 0 : 1, 0);
+    }
+
+    if (s_page_label != NULL)
+    {
+        lv_label_set_text_static(s_page_label, page == 0 ? "工具" : "娱乐");
     }
 }
 
@@ -51,11 +63,12 @@ static void submain_focus_cb(lv_event_t *e)
     submain_nav_show_page(page, true);
 }
 
-void submain_nav_bind(lv_obj_t *pages, lv_obj_t *dot1, lv_obj_t *dot2)
+void submain_nav_bind(lv_obj_t *pages, lv_obj_t *dot1, lv_obj_t *dot2, lv_obj_t *page_label)
 {
     s_pages = pages;
     s_dots[0] = dot1;
     s_dots[1] = dot2;
+    s_page_label = page_label;
 
     if (pages == NULL)
     {

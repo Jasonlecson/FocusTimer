@@ -39,6 +39,7 @@ typedef struct _objects_t {
     lv_obj_t *main_scr_temp_value_label;
     lv_obj_t *main_scr_humid_value_label;
     lv_obj_t *main_scr_co2_value_label;
+    lv_obj_t *main_scr_month_label;
     lv_obj_t *main_scr_date_value_label;
     lv_obj_t *main_scr_dayofweek_value_label;
     lv_obj_t *main_scr_battery_status_label;

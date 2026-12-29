@@ -16,7 +16,7 @@ extern "C" {
  * 绑定后会给两页中所有可点击控件挂上 LV_EVENT_FOCUSED 回调：
  * 焦点进入哪一页，容器就平滑滚动到哪一页，并同步更新两个指示点颜色。
  */
-void submain_nav_bind(lv_obj_t *pages, lv_obj_t *dot1, lv_obj_t *dot2);
+void submain_nav_bind(lv_obj_t *pages, lv_obj_t *dot1, lv_obj_t *dot2, lv_obj_t *page_label);
 
 #ifdef __cplusplus
 }

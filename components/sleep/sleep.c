@@ -13,6 +13,7 @@
 #include "lvgl.h"
 #include "ui.h"
 #include "screens.h"
+#include "ui_nav.h"
 
 #include "spi_shared_lock.h"
 #include "lvgl_user.h"
@@ -198,7 +199,7 @@ static void init_minimal_display_stack(void)
     lvgl_user_init_oneshot(panel_handle, io_handle);
 
     _lock_acquire(&lvgl_api_lock);
-    create_screens();
+    ui_nav_init();
     lv_scr_load(objects.main);
     if (lvgl_display != NULL)
     {

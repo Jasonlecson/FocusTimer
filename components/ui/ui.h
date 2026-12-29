@@ -4,6 +4,7 @@
 #include <lvgl.h>
 
 #include "screens.h"
+#include "ui_nav.h"
 
 #ifdef __cplusplus
 extern "C" {

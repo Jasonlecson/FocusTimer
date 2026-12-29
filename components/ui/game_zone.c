@@ -6,7 +6,7 @@
  * 输入统一由 lvgl_indev 回调驱动：
  *   - 左/右键：选择或移动（按住会自动连发）
  *   - 中键短按：确认/跳跃/发球/翻牌
- *   - 中键长按：游戏内返回游戏菜单；游戏菜单中返回主界面
+ *   - 中键长按：退出游戏专区，回到二级菜单图标页
  * 所有回调都在 LVGL 任务上下文中执行，此时 lvgl_api_lock 已被持有，不能再次加锁。
  */
 
@@ -205,7 +205,10 @@ static void leave_game_zone(void)
     lvgl_indev_register_center_down_cb(NULL);
     lvgl_indev_register_long_press_cb(NULL);
     lvgl_indev_set_lr_action_screen(NULL, NULL, NULL);
-    lv_screen_load_anim(objects.sub_main, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 200, 0, false);
+    if (objects.sub_main != NULL)
+    {
+        lv_screen_load_anim(objects.sub_main, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, 0, false);
+    }
 }
 
 static void game_zone_left_cb(void)
@@ -295,7 +298,7 @@ void game_zone_open(int game_index)
 
     enter_game((game_view_t)game_index);
 
-    lv_screen_load_anim(s_screen, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+    lv_screen_load_anim(s_screen, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, 0, false);
 }
 
 /* ========== 游戏 1：打砖块 ========== */
@@ -312,7 +315,7 @@ void game_zone_open(int game_index)
 #define BR_PADDLE_H 6
 #define BR_PADDLE_Y 156
 #define BR_BALL_SIZE 6
-#define BR_BALL_SPEED 3
+#define BR_BALL_SPEED 2
 #define BR_FIELD_TOP 20
 
 enum
@@ -495,7 +498,7 @@ static void breakout_setup(void)
     s_br_msg_lbl = make_label(s_stage_root, 0, 78, SCR_W, 26, &ui_font_siyuanheiti_20, COLOR_BLACK,
                               "左右键移动  中键发球  长按返回");
 
-    s_timer = lv_timer_create(breakout_tick, 40, NULL);
+    s_timer = lv_timer_create(breakout_tick, 33, NULL);
 }
 
 static void breakout_left(void)
@@ -549,11 +552,14 @@ static void breakout_center(void)
 #define FL_BIRD_W 14
 #define FL_BIRD_H 10
 #define FL_PIPE_SPACING 184
-#define FL_PIPE_SPEED 2
-#define FL_GRAVITY 1
-#define FL_FLAP_VY (-7)
-#define FL_MAX_VY 6
-#define FL_TICK_MS 50
+/* 物理量用 1/64 像素定点，按 33ms tick 换算自原 50ms 手感 */
+#define FL_FP_SHIFT 6
+#define FL_FP_ONE (1 << FL_FP_SHIFT)
+#define FL_PIPE_SPEED_FP 85   /* 原 2px/50ms → 约 1.33px/33ms */
+#define FL_GRAVITY_FP 42      /* 原 1px/50ms → 约 0.66px/33ms */
+#define FL_FLAP_VY_FP (-296)  /* 原 -7px/50ms → 约 -4.62px/33ms */
+#define FL_MAX_VY_FP 253      /* 原 6px/50ms → 约 3.95px/33ms */
+#define FL_TICK_MS 33
 
 enum
 {
@@ -567,8 +573,8 @@ static lv_obj_t *s_fl_pipe_top[FL_PIPE_N];
 static lv_obj_t *s_fl_pipe_bot[FL_PIPE_N];
 static lv_obj_t *s_fl_score_lbl;
 static lv_obj_t *s_fl_msg_lbl;
-static int s_fl_bird_y;
-static int s_fl_vy;
+static int s_fl_bird_y;  /* 1/64 像素 */
+static int s_fl_vy;      /* 1/64 像素 / tick */
 static int s_fl_x[FL_PIPE_N];
 static int s_fl_gapy[FL_PIPE_N];
 static bool s_fl_passed[FL_PIPE_N];
@@ -584,9 +590,10 @@ static int flappy_random_gap(void)
 
 static void flappy_apply_pipe(int i)
 {
-    lv_obj_set_pos(s_fl_pipe_top[i], s_fl_x[i], 0);
+    int x = s_fl_x[i] >> FL_FP_SHIFT;
+    lv_obj_set_pos(s_fl_pipe_top[i], x, 0);
     lv_obj_set_size(s_fl_pipe_top[i], FL_PIPE_W, s_fl_gapy[i]);
-    lv_obj_set_pos(s_fl_pipe_bot[i], s_fl_x[i], s_fl_gapy[i] + FL_GAP);
+    lv_obj_set_pos(s_fl_pipe_bot[i], x, s_fl_gapy[i] + FL_GAP);
     lv_obj_set_size(s_fl_pipe_bot[i], FL_PIPE_W, FL_GROUND_Y - (s_fl_gapy[i] + FL_GAP));
 }
 
@@ -605,10 +612,10 @@ static void flappy_tick(lv_timer_t *t)
         return;
     }
 
-    s_fl_vy += FL_GRAVITY;
-    if (s_fl_vy > FL_MAX_VY)
+    s_fl_vy += FL_GRAVITY_FP;
+    if (s_fl_vy > FL_MAX_VY_FP)
     {
-        s_fl_vy = FL_MAX_VY;
+        s_fl_vy = FL_MAX_VY_FP;
     }
     s_fl_bird_y += s_fl_vy;
     if (s_fl_bird_y < 0)
@@ -616,20 +623,22 @@ static void flappy_tick(lv_timer_t *t)
         s_fl_bird_y = 0;
     }
 
+    int bird_y_px = s_fl_bird_y >> FL_FP_SHIFT;
     bool dead = false;
     for (int i = 0; i < FL_PIPE_N; i++)
     {
-        s_fl_x[i] -= FL_PIPE_SPEED;
-        if (s_fl_x[i] + FL_PIPE_W < 0)
+        s_fl_x[i] -= FL_PIPE_SPEED_FP;
+        if ((s_fl_x[i] >> FL_FP_SHIFT) + FL_PIPE_W < 0)
         {
             int other = 1 - i;
-            s_fl_x[i] = s_fl_x[other] + FL_PIPE_SPACING;
+            s_fl_x[i] = s_fl_x[other] + FL_PIPE_SPACING * FL_FP_ONE;
             s_fl_gapy[i] = flappy_random_gap();
             s_fl_passed[i] = false;
         }
         flappy_apply_pipe(i);
 
-        if (!s_fl_passed[i] && s_fl_x[i] + FL_PIPE_W < FL_BIRD_X)
+        int pipe_x = s_fl_x[i] >> FL_FP_SHIFT;
+        if (!s_fl_passed[i] && pipe_x + FL_PIPE_W < FL_BIRD_X)
         {
             s_fl_passed[i] = true;
             s_fl_score++;
@@ -637,27 +646,28 @@ static void flappy_tick(lv_timer_t *t)
         }
 
         /* 小鸟 14x10 与上下管道相交 */
-        bool x_overlap = (FL_BIRD_X + FL_BIRD_W > s_fl_x[i]) && (FL_BIRD_X < s_fl_x[i] + FL_PIPE_W);
+        bool x_overlap = (FL_BIRD_X + FL_BIRD_W > pipe_x) && (FL_BIRD_X < pipe_x + FL_PIPE_W);
         if (x_overlap)
         {
-            if (s_fl_bird_y < s_fl_gapy[i])
+            if (bird_y_px < s_fl_gapy[i])
             {
                 dead = true;
             }
-            if (s_fl_bird_y + FL_BIRD_H > s_fl_gapy[i] + FL_GAP)
+            if (bird_y_px + FL_BIRD_H > s_fl_gapy[i] + FL_GAP)
             {
                 dead = true;
             }
         }
     }
 
-    if (s_fl_bird_y + FL_BIRD_H >= FL_GROUND_Y)
+    if (bird_y_px + FL_BIRD_H >= FL_GROUND_Y)
     {
-        s_fl_bird_y = FL_GROUND_Y - FL_BIRD_H;
+        s_fl_bird_y = (FL_GROUND_Y - FL_BIRD_H) << FL_FP_SHIFT;
+        bird_y_px = FL_GROUND_Y - FL_BIRD_H;
         dead = true;
     }
 
-    lv_obj_set_pos(s_fl_bird, FL_BIRD_X, s_fl_bird_y);
+    lv_obj_set_pos(s_fl_bird, FL_BIRD_X, bird_y_px);
 
     if (dead)
     {
@@ -674,11 +684,11 @@ static void flappy_setup(void)
 
     s_fl_score = 0;
     s_fl_state = FL_READY;
-    s_fl_bird_y = 60;
+    s_fl_bird_y = 60 << FL_FP_SHIFT;
     s_fl_vy = 0;
 
-    s_fl_x[0] = 300;
-    s_fl_x[1] = 300 + FL_PIPE_SPACING;
+    s_fl_x[0] = 300 << FL_FP_SHIFT;
+    s_fl_x[1] = (300 + FL_PIPE_SPACING) << FL_FP_SHIFT;
     for (int i = 0; i < FL_PIPE_N; i++)
     {
         s_fl_gapy[i] = flappy_random_gap();
@@ -711,19 +721,19 @@ static void flappy_center(void)
     if (s_fl_state == FL_READY)
     {
         s_fl_state = FL_PLAYING;
-        s_fl_vy = FL_FLAP_VY;
+        s_fl_vy = FL_FLAP_VY_FP;
         lv_label_set_text(s_fl_msg_lbl, "");
     }
     else if (s_fl_state == FL_PLAYING)
     {
-        /* 立即上移一格，不等下一个物理 tick，按键反馈更跟手 */
-        s_fl_vy = FL_FLAP_VY;
+        /* 立即上移，不等下一个物理 tick，按键反馈更跟手 */
+        s_fl_vy = FL_FLAP_VY_FP;
         s_fl_bird_y += s_fl_vy;
         if (s_fl_bird_y < 0)
         {
             s_fl_bird_y = 0;
         }
-        lv_obj_set_pos(s_fl_bird, FL_BIRD_X, s_fl_bird_y);
+        lv_obj_set_pos(s_fl_bird, FL_BIRD_X, s_fl_bird_y >> FL_FP_SHIFT);
     }
     else
     {
@@ -742,7 +752,7 @@ static void flappy_center(void)
 #define MEM_Y0 24
 #define MEM_STEP_X 88
 #define MEM_STEP_Y 48
-#define MEM_MISMATCH_TICKS 12
+#define MEM_MISMATCH_TICKS 18
 
 static lv_obj_t *s_mem_card[MEM_COUNT];
 static lv_obj_t *s_mem_lbl[MEM_COUNT];
@@ -918,7 +928,7 @@ static void memory_setup(void)
 
     memory_refresh_cards();
 
-    s_timer = lv_timer_create(memory_tick, 50, NULL);
+    s_timer = lv_timer_create(memory_tick, 33, NULL);
 }
 
 static void memory_left(void)
@@ -936,7 +946,7 @@ static void memory_right(void)
 #define QZ_OPT_COUNT 4
 #define QZ_OPT_W 180
 #define QZ_OPT_H 30
-#define QZ_NEXT_TICKS 40
+#define QZ_NEXT_TICKS 60
 
 static lv_obj_t *s_qz_tile[QZ_OPT_COUNT];
 static lv_obj_t *s_qz_lbl[QZ_OPT_COUNT];
@@ -1101,7 +1111,7 @@ static void vocab_setup(void)
 
     vocab_next_question();
 
-    s_timer = lv_timer_create(vocab_tick, 50, NULL);
+    s_timer = lv_timer_create(vocab_tick, 33, NULL);
 }
 
 static void vocab_left(void)

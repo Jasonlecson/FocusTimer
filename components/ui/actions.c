@@ -20,6 +20,8 @@
 #include "data_sync_screen_calls.h"
 #include "vocabulary_screen_calls.h"
 #include "game_zone.h"
+#include "ui_nav.h"
+#include "ebook_reader.h"
 
 #include <stdint.h>
 
@@ -39,7 +41,7 @@ void action_goto_submain_btn(lv_event_t *e)
         {
             return;
         }
-        lv_screen_load_anim(objects.sub_main, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+        ui_nav_to(SCREEN_ID_SUB_MAIN, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
     }
 }
 
@@ -47,15 +49,21 @@ void action_back_to_main_btn(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
 
-    void *user_data = lv_event_get_user_data(e);
     if (code == LV_EVENT_SHORT_CLICKED)
     {
         if (ui_action_blocked_by_message_modal())
         {
             return;
         }
-        uint8_t delete_current_page = (uint8_t)(uintptr_t)user_data;
-        lv_screen_load_anim(objects.main, LV_SCREEN_LOAD_ANIM_OVER_RIGHT, 200, 0, delete_current_page == 1U);
+        /* 应用内返回键：回到二级菜单图标页；二级菜单自己的返回键才回时钟主界面 */
+        if (lv_event_get_target(e) == objects.submain_back_to_main_btn)
+        {
+            ui_nav_to(SCREEN_ID_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, true);
+        }
+        else
+        {
+            ui_nav_to(SCREEN_ID_SUB_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, true);
+        }
     }
 }
 
@@ -83,7 +91,7 @@ void action_submain_scr_enter_pomodoro_btn(lv_event_t *e)
         {
             return;
         }
-        lv_screen_load_anim(objects.pomodoro, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+        ui_nav_to(SCREEN_ID_POMODORO, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
     }
 }
 
@@ -96,11 +104,7 @@ void action_submain_scr_enter_mp3_btn(lv_event_t *e)
         {
             return;
         }
-        if (objects.mp3 == NULL)
-        {
-            create_screen_mp3();
-        }
-        lv_screen_load_anim(objects.mp3, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+        ui_nav_to(SCREEN_ID_MP3, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
     }
 }
 
@@ -113,7 +117,7 @@ void action_submain_scr_enter_time_setting_btn(lv_event_t *e)
         {
             return;
         }
-        lv_screen_load_anim(objects.time_setting, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+        ui_nav_to(SCREEN_ID_TIME_SETTING, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
     }
 }
 
@@ -273,7 +277,7 @@ void action_submain_scr_enter_power_setting_btn(lv_event_t *e)
         {
             return;
         }
-        lv_screen_load_anim(objects.power_setting, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+        ui_nav_to(SCREEN_ID_POWER_SETTING, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
     }
 }
 
@@ -301,7 +305,7 @@ void action_submain_scr_enter_data_sync_scr(lv_event_t *e)
         {
             return;
         }
-        lv_screen_load_anim(objects.data_sync, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+        ui_nav_to(SCREEN_ID_DATA_SYNC, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
     }
 }
 
@@ -328,7 +332,7 @@ void action_submain_scr_enter_vocabulary_btn(lv_event_t *e)
         {
             return;
         }
-        lv_screen_load_anim(objects.vocabulary, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 200, 0, false);
+        ui_nav_to(SCREEN_ID_VOCABULARY, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
     }
 }
 
@@ -343,6 +347,19 @@ void action_submain_scr_game_btn(lv_event_t *e)
         }
         int game_index = (int)(intptr_t)lv_event_get_user_data(e);
         game_zone_open(game_index);
+    }
+}
+
+void action_submain_scr_enter_reader_btn(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_SHORT_CLICKED)
+    {
+        if (ui_action_blocked_by_message_modal())
+        {
+            return;
+        }
+        ebook_reader_open();
     }
 }
 

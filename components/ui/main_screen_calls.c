@@ -63,7 +63,8 @@ static void main_screen_handle_day_rollover(const pcf85263a_datetime_t *datetime
 void update_main_screen_date_labels(bool acquire_lock)
 {
     char time_text[12] = "--:--";
-    char date_text[24] = "----年--月--日";
+    char month_text[24] = "----年--月";
+    char date_text[24] = "--";
     char dayofweek_text[10] = "星期日";
     pcf85263a_datetime_t datetime = {0};
     pcf85263a_handle_t rtc_handle = pcf85263a_get_handle();
@@ -71,7 +72,8 @@ void update_main_screen_date_labels(bool acquire_lock)
     if ((rtc_handle != NULL) && (pcf85263a_get_datetime(rtc_handle, &datetime) == ESP_OK))
     {
         (void)snprintf(time_text, sizeof(time_text), "%02u:%02u", datetime.hour, datetime.minute);
-        (void)snprintf(date_text, sizeof(date_text), "%u年%u月%u日", datetime.year, datetime.month, datetime.day);
+        (void)snprintf(month_text, sizeof(month_text), "%u年%u月", datetime.year, datetime.month);
+        (void)snprintf(date_text, sizeof(date_text), "%u", datetime.day);
         main_screen_handle_day_rollover(&datetime);
 
         if (datetime.weekday < (sizeof(s_weekday_text) / sizeof(s_weekday_text[0])))
@@ -91,6 +93,10 @@ void update_main_screen_date_labels(bool acquire_lock)
     if (objects.main_scr_time_label != NULL)
     {
         lv_label_set_text(objects.main_scr_time_label, time_text);
+    }
+    if (objects.main_scr_month_label != NULL)
+    {
+        lv_label_set_text(objects.main_scr_month_label, month_text);
     }
     if (objects.main_scr_date_value_label != NULL)
     {

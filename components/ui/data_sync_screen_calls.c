@@ -189,7 +189,9 @@ static void data_sync_init_once(void)
     }
 
     if (s_ble_ctrl_task_handle == NULL && s_ble_cmd_queue != NULL) {
-        (void)xTaskCreate(data_sync_ble_ctrl_task, "ds_ble_ctl", 4096, NULL, 5, &s_ble_ctrl_task_handle);
+        if (xTaskCreate(data_sync_ble_ctrl_task, "ds_ble_ctl", 4096, NULL, 5, &s_ble_ctrl_task_handle) != pdPASS) {
+            ESP_LOGE(TAG, "Failed to create data sync BLE task");
+        }
     }
 
     if (s_ble_timeout_timer == NULL) {
@@ -239,5 +241,7 @@ void handle_data_sync_scr_event(lv_event_t *e)
 
     if (code == LV_EVENT_SCREEN_UNLOAD_START) {
         // No persistence: do not write to NVS. Keep runtime state as-is.
+        // 界面即将被销毁，重新进入时为新控件重新绑定事件回调
+        s_checkbox_cb_attached = false;
     }
 }
