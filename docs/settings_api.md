@@ -21,7 +21,7 @@
 |----------|------------|--------|
 | 电源设置（含休眠时段） | `components/power_management/` | UI 电源页、BLE、sleep |
 | 番茄钟时长 | `components/nvs_storage/` | UI 番茄钟页、BLE |
-| 每日番茄统计 / 词汇进度 | `components/nvs_storage/` | UI、BLE、sleep |
+| 每日番茄统计 / 词汇进度 / 电子书进度 | `components/nvs_storage/` | UI（含电子书阅读器）、BLE、sleep |
 
 **UI / BLE / sleep 不得再直接读写上述 NVS 键字符串。**
 
@@ -124,7 +124,26 @@ esp_err_t nvs_storage_set_pomodoro_duration(const nvs_storage_pomodoro_duration_
 | `focus_min` | u8 | 25 |
 | `rest_min` | u8 | 5 |
 
-同 namespace另有：`daily_records`（JSON 日统计）。词汇进度使用独立命名空间 `vocab`。
+同 namespace 另有：`daily_records`（JSON 日统计）。词汇进度使用独立命名空间 `vocab`。
+
+### 3.3 电子书阅读进度（`nvs_storage`）
+
+命名空间：`ebook`，键：`progress`
+
+```c
+#define NVS_STORAGE_EBOOK_NAME_LEN 64
+
+typedef struct __attribute__((packed)) {
+    char book[NVS_STORAGE_EBOOK_NAME_LEN]; /* 上次阅读的文件名（含扩展名） */
+    uint32_t page;                          /* 上次阅读的页码（0 起） */
+} nvs_storage_ebook_progress_t;
+
+esp_err_t nvs_storage_load_ebook_progress(nvs_storage_ebook_progress_t *progress);
+esp_err_t nvs_storage_save_ebook_progress(const nvs_storage_ebook_progress_t *progress);
+```
+
+- blob 固定 68 字节；无记录时返回 `ESP_ERR_NVS_NOT_FOUND`。
+- 由 `ebook_reader.c` 在打开/翻页/返回书单/退出时调用，仅在 `nvs_storage.c` 内定义键名。
 
 ---
 

@@ -11,7 +11,7 @@
 
 ## 项目概述
 
-FocusTimer 是一款基于 ESP32-H2 的番茄工作法专注时钟，配备 2.9 寸全反射屏、触控、音频提示、环境监测、翻转检测与蓝牙 APP 数据同步，低功耗设计实现超长续航。
+FocusTimer 是一款基于 ESP32-H2 的番茄工作法专注时钟，配备 2.9 寸全反射屏、三颗触摸按键（左/中/右）、音频提示、环境监测、翻转检测与蓝牙 APP 数据同步；在原有功能上新增四款小游戏（打砖块、Flappy Bird、记忆翻牌、单词四选一）、背单词间隔复习、TXT 电子书阅读器（GB2312 字库 + 阅读进度续读）以及双页手机主屏式二级菜单。
 
 **目标平台**: ESP32-H2 (RISC-V)
 **软件框架**: ESP-IDF v5.5.2 + LVGL v9.4 + NimBLE + FreeRTOS
@@ -33,7 +33,7 @@ FocusTimer/
 │   ├── idf_component.yml        # ESP-IDF 组件依赖清单
 │   └── main.c                   # 程序入口（启动流程见下方）
 │
-├── components/                  # 自定义组件（17 个）
+├── components/                  # 自定义组件（19 个）
 │   │
 │   │  === 硬件抽象层（引脚映射 + 总线锁）===
 │   ├── pinmap/                  # GPIO 引脚统一定义（单一头文件 pinmap.h）
@@ -54,7 +54,7 @@ FocusTimer/
 │   ├── sys_init/                # 系统统一初始化（I2C 总线、各传感器）
 │   ├── sleep/                   # Deep sleep / light sleep 管理
 │   ├── power_management/        # 电源管理 + 电源设置 NVS 唯一入口（docs/settings_api.md）
-│   ├── nvs_storage/             # 日统计 / 番茄时长 / 词汇进度 NVS（docs/settings_api.md）
+│   ├── nvs_storage/             # 日统计 / 番茄时长 / 词汇进度 / 电子书进度 NVS（docs/settings_api.md）
 │   ├── ble/                     # NimBLE 蓝牙外设（时间同步、设置读写、番茄钟数据同步）
 │   │
 │   │  === UI 层 ===
@@ -116,7 +116,7 @@ idf.py -p /dev/ttyUSB0 monitor
 2. 如果是定时器唤醒 → 快速路径，调用 `sleep_handle_timer_wakeup()` 后直接返回（不执行完整初始化）
 3. 依次初始化：I2C → RTC → NVS → 传感器（AW96103、STCC4、IMU、AW32001）→ 电池
 4. 初始化 SPI 总线（LCD 和 SD 卡共用）
-5. 初始化 LCD 面板 → LVGL（`lvgl_user_init`）→ 创建所有屏幕 → 加载主屏幕
+5. 初始化 LCD 面板 → LVGL（`lvgl_user_init`）→ `ui_nav_init()`（只初始化主题并按需创建主屏幕，不再一次性创建全部屏幕）→ 加载主屏幕
 6. 注册 LVGL 输入设备（触控）
 7. 点亮屏幕，初始化电源管理，启动 IMU 翻转检测
 
@@ -129,9 +129,10 @@ LCD 和 SD 卡共用同一个 SPI 外设，通过 `spi_shared_lock` 中的互斥
 - 颜色格式：`LV_COLOR_FORMAT_I1`（1-bit 单色），局部刷新模式
 - 显示旋转：默认 LV_DISPLAY_ROTATION_90（物理 168×384，逻辑 384×168）
 - 使用影子帧缓冲（`panel_buffer`）：LVGL 局部更新先合并到影子缓冲，每次 flush 周期将完整缓冲通过 DMA 发送到 LCD（避免 DMA 对齐问题）
-- `lvgl_api_lock`（FreeRTOS `_lock_t`）保护所有 LVGL API 调用——任何操作 LVGL 对象的代码必须先持有此锁
-- LVGL 滴答由 `esp_timer` 以 40ms 间隔驱动
-- LVGL 任务优先级 2，栈大小 4KB
+- `lvgl_api_lock`（非递归 FreeRTOS `_lock_t`）保护所有 LVGL API 调用——任何操作 LVGL 对象的代码必须先持有此锁，回调中不可重复加锁
+- LVGL 滴答 10 ms（`LV_DEF_REFR_PERIOD=20`），编译 `-O2`，`CONFIG_LV_USE_FONT_COMPRESSED=y`（FontAwesome 图标需要）
+- LVGL 内存池 56 KB（`CONFIG_LV_MEM_SIZE_KILOBYTES=56`），实测峰值约 27 KB
+- LVGL 任务优先级 2，栈大小 8 KB；ST7305 刷新采用 90° 旋转快速路径
 
 ## 屏幕架构 (`components/ui/`)
 
@@ -148,20 +149,34 @@ EEZ Studio 生成的 LVGL 屏幕。核心文件：
 | `images.c/h` | 图片资源 |
 | `fonts.h` | 字体声明 |
 | `<名称>_screen_calls.c/h` | 各屏幕的事件/动作回调 |
+| `ui_nav.c/h` | 界面按需创建、释放与切屏 |
+| `game_zone.c/h` | 游戏专区 |
+| `ebook_reader.c/h` | 电子书阅读器 |
 
-### 屏幕列表（9 个屏幕，按用户导航流程排列）
+### 屏幕列表（EEZ 屏幕 10 个，按用户导航流程排列）
 
 | 屏幕 | 函数前缀 | 功能 |
 |------|----------|------|
 | `start` | `start` | 启动画面 |
 | `main` | `main` | 主页：显示时钟、传感器数据（CO2/温湿度）、电量和日期 |
-| `sub_main` | `sub_main` | 应用菜单（番茄钟、MP3、设置等入口） |
+| `sub_main` | `sub_main` | 双页横向应用菜单：第 1 页 6 个功能图标，第 2 页 5 个图标（4 游戏 + 阅读，右下留空） |
+| `vocabulary` | `vocabulary` | 背单词（艾宾浩斯间隔复习，NVS 分块进度，中键短按显示释义） |
 | `pomodoro` | `pomodoro` | 番茄钟计时器 |
 | `mp3` | `mp3` | 音频播放器（SD 卡 MP3 文件） |
 | `time_setting` | `setting` | 时间设置 |
 | `power_setting` | `power_setting` | 电源设置 |
 | `data_sync` | `data_sync` | 蓝牙数据同步（含 BLE 开关） |
 | `message` | `message` | 消息/提示弹窗 |
+
+另有不使用 EEZ 屏幕编号的动态界面：
+
+| 文件 | 功能 |
+|------|------|
+| `game_zone.c/h` | 4 个游戏（打砖块 / Flappy Bird / 记忆翻牌 / 单词四选一），独立隐藏屏幕复用，中键按下触发、长按退出 |
+| `ebook_reader.c/h` | TXT 电子书阅读器（UTF-8、每页 7 行 16px `ui_font_reader_16`、书单/阅读/提示三视图、NVS 续读） |
+| `ui_nav.c/h` | 界面按需创建与切换（`ui_nav_init` / `ui_screen_ensure` / `ui_nav_to`），销毁时清理 `objects` 指针与焦点缓存 |
+
+**交互约定**：所有 APP 退出（返回键或长按）统一回到二级菜单图标页；二级菜单进入 APP 时保留不被销毁，返回后光标停留在原图标；只有二级菜单自身的返回键回到时钟主界面。
 
 **屏幕文件命名约定**：
 - `create_screen_<名称>()` — 构建该屏幕的所有 LVGL 对象
@@ -211,6 +226,18 @@ EEZ Studio 生成的 LVGL 屏幕。核心文件：
 
 ## 版本更新记录
 
+### 功能扩展与稳定性优化 (2026-12-29)
+
+- **游戏专区**：新增打砖块、Flappy Bird、记忆翻牌、单词四选一，33 ms tick，Flappy 1/64 px 定点物理。
+- **背单词**：艾宾浩斯间隔复习（NVS 3 字节/词分块存储，兼容旧 2 字节迁移）。
+- **双页二级菜单**：横向滚动 + 指示点，第 2 页与第 1 页统一 90×52 图标网格。
+- **电子书阅读器**：TXT（UTF-8）分页、GB2312 16px 全集字库、NVS 记住上次书名与页码、进入直接续读。
+- **界面按需创建**：`ui_nav` 管理屏幕生命周期，LVGL 池 96→80→56 KB；静态文案改 `lv_label_set_text_static`。
+- **性能**：`-O2`、tick 10 ms / 刷新 20 ms、按键采样 10 ms、90° 刷屏快速路径。
+- **稳定性**：LVGL 任务栈 8 KB、电源键任务静态栈、清屏 DMA 竞态修复、任务创建失败日志。
+- **交互统一**：所有 APP 退出回二级菜单图标页；进入 APP 时保留二级菜单以保持焦点光标。
+- 文档：`docs/memory_analysis.md`、`docs/settings_api.md` 已更新。
+
 ### 本地工程优化 (2026-08-04)
 
 **重构**：
@@ -250,6 +277,7 @@ EEZ Studio 生成的 LVGL 屏幕。核心文件：
 命名空间与职责：
 - `pomodoro`：每日统计 JSON（`daily_records`）+ 番茄钟时长（`focus_min` / `rest_min`）
 - `vocab`：词汇学习进度分块 blob
+- `ebook`：电子书阅读进度 `progress`（68 字节 blob：书名 64 B + 页码 4 B）
 - `power_mgr`：**不在本组件内**；由 `power_management` 独占读写
 
 对外 API 约定：日统计累加 / 词汇进度 / 番茄时长均经 `nvs_storage_*`；电源配置经 `power_management_*`。详见 `docs/settings_api.md`。

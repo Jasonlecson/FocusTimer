@@ -1,5 +1,8 @@
 # FocusTimer v1.0.2 内存与 Flash 占用分析
 
+> 注：本文为 v1.0.2 时期的历史分析，当前版本的占用与优化见 `docs/memory_analysis.md`。
+
+
 > 分析日期：2026-06-10
 > 固件版本：4abafd0 (v1.0.2)
 > ESP-IDF 版本：v6.0.1

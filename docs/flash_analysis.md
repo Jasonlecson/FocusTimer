@@ -1,5 +1,8 @@
 # FocusTimer Flash 占用分析报告
 
+> 注：本文为 v1.0.2 时期的历史分析，当前版本的占用与优化见 `docs/memory_analysis.md`。
+
+
 > 分析日期: 2026-06-09
 > 硬件平台: ESP32-H2
 > Flash 总量: 4 MB

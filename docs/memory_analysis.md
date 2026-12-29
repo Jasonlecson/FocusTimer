@@ -1,237 +1,224 @@
 # FocusTimer 内存占用分析报告
 
-> 分析日期: 2026-06-09 (更新于 v1.0.2)
-> 硬件平台: ESP32-H2 (RISC-V, 单核)
-> SRAM 总量: 320 KB
+> 分析日期: 2026-12-29（当前分支，版本 v1.1.1 之后；含电子书续读、统一退出与焦点保持改动）
+> 硬件平台: ESP32-H2 (RISC-V, 单核, 320 KB SRAM)
 > Flash 总量: 4 MB
 > 软件框架: ESP-IDF v5.5.2 + LVGL v9.4 + NimBLE + FreeRTOS
-> 版本: v1.0.2
+> 优化配置: `-O2`、LVGL 内存池 56 KB、界面按需创建
 
 ---
 
-## 一、BSS/DATA 段（静态全局变量，始终占用）
+## 一、总体布局（当前版本）
 
-| 变量 | 源文件 | 大小 (bytes) | 计算方式 |
-|------|--------|-------------|----------|
-| `panel_buffer` | `lvgl_user.c:22` | 8,064 | `168 × 384 / 8` (全屏 1-bit 帧缓冲) |
-| `s_state` (mp3_state_t) | `mp3_screen_calls.c:82` | 4,124 | 含 `sdspi_file_list_t`: `char[32][128]` + size_t + 状态字段 |
-| `s_page_focus_list[10]` | `lvgl_indev.c:40` | 1,320 | `(screen* + items[30]* + count + index) × 10` |
-| `objects` (objects_t) | `screens.h:26` | 208 | 52 个 `lv_obj_t*` 指针 × 4 bytes |
-| `sd_handle` | `sys_init.c:19` | 48 | `sdspi_handle_t`: config(36) + card*(4) + host_slot(4) + mounted(1+pad) |
-| `audio_handle` | `sys_init.c:20` | 44 | `max98357_handle_t`: config(36) + tx_chan*(4) + initialized(4) |
-| `imu_handle` | `imu.c:60` | 4 | 指针 |
-| `s_battery_handle` | `battery.c:33` | 4 | 指针 |
-| `s_nvs_storage_state` | `nvs_storage.c:31` | 28 | bool(1+pad) + char[11] + totals(16) |
-| BLE 静态变量 | `ble.c` | ~50 | 状态标志、handle 数组、回调指针 |
-| AW96103 配置 | `aw96103.c:39` | ~40 | aw96103_config_t |
-| 电源管理变量 | `power_management.c` | ~30 | bool ×2 + uint8_t + 指针 ×2 |
-| 各组件 mutex/sem 指针 | 多处 | ~40 | s_spi_shared_mutex, s_mp3_lock, s_enc_lock, s_nvs_storage_lock 等 |
-| 其他零散静态变量 | 多处 | ~200 | task handles, 状态变量, 配置值 |
-| **BSS 小计** | | **~14.2 KB** | |
+ESP32-H2 的 320 KB SRAM 中，固件静态占用（链接后）约为：
+
+| 区域 | 大小 | 说明 |
+|---|---|---|
+| `.iram0.text` + `.iram0.data` | 100,464 B（约 98 KB） | 中断、Flash 操作、频繁执行的热代码 |
+| `.dram0.data` | 13,020 B | 已初始化全局数据 |
+| `.dram0.bss` | 90,152 B | 未初始化静态数据（含 LVGL 池 56 KB、词库进度 6.2 KB、电子书缓冲 2.5 KB 等） |
+| **静态 RAM 合计** | **203,636 B（约 199 KB）/ 320 KB** | 其余为系统堆 + 启动阶段释放的临时栈 |
+
+Flash（app 分区 3 MB）固件 **2,243,200 字节（71.3%）**，剩余约 881 KB。
 
 ---
 
-## 二、FreeRTOS 任务栈
+## 二、界面按需创建（2026-12-29 架构调整）
 
-### 2.1 临时任务（启动后即销毁）
+### 2.1 设计
 
-| 任务名 | 栈大小 | 优先级 | 说明 |
-|--------|--------|--------|------|
-| `main` (app_main) | **8,192** | 默认 | 仅启动时存在，app_main() 返回后 ESP-IDF 自动 vTaskDelete |
-| **临时小计** | **8.0 KB** | | → 启动完成后释放回堆 |
+旧实现（EEZ 生成的 `create_screens()`）在开机时一次性创建全部 10 个界面、约 145 个控件，LVGL 内存池因此长期占用约 45 KB，且峰值时还需分配大号字体字形缓冲，48 KB 池会触发 `LV_ASSERT_MALLOC`，96 KB 池又挤占系统堆导致任务创建失败。
 
-### 2.2 常驻任务（始终存在）
+新实现：
 
-| 任务名 | 栈大小 | 优先级 | 源文件 | 功能 |
-|--------|--------|--------|--------|------|
-| `LVGL` | **4,096** | 2 | `lvgl_user.c:233` | LVGL 渲染循环 |
-| `stcc4_measurement_task` | **2,536** | 5 | `stcc4.c:369` | CO2/温湿度周期检测 |
-| `battery_task` | **2,300** | 3 | `battery.c:171` | 电池电量 60s 周期检测 |
-| `imu_flip_detection` | **4,096** | 3 | `imu.c:689` | 翻转检测 500ms 周期 |
-| `aw96103_touch_task` | **1,024** | 10 | `aw96103.c:251` | 触摸中断处理 |
-| `pwr_key_monitor` | **4,096** | 5 | `aw32001.c:592` | 电源键长按检测 |
-| **常驻小计** | **18,148** | | | |
+- 新增 `components/ui/ui_nav.c/.h` 统一管理界面生命周期；
+- `ui_nav_init()` 只初始化主题并创建常驻的 **主界面（main）**；
+- 其余界面首次进入时由 `ui_screen_ensure()` 调用对应 `create_screen_xxx()` 创建；
+- `ui_nav_to(..., release_old=true)` 切屏后由 LVGL 自动删除旧界面；
+- 界面被删除时通过 `LV_EVENT_DELETE` 回调：
+  - 清空 `objects` 中属于该界面的指针（避免悬空访问）；
+  - 调用 `lvgl_indev_invalidate_screen()` 移除输入层的焦点缓存；
+- 各个界面原有的 `SCREEN_LOAD_START` / `SCREEN_LOADED` / `SCREEN_UNLOAD_START` / `SCREEN_UNLOADED` 事件处理保持不变，用于启停任务、保存设置、注册回调。
 
-> **v1.0.2 更新**: `imu_flip_detection` 栈从 1024→4096，`pwr_key_monitor` 栈从 512→4096，修复崩溃问题
+### 2.2 界面生命周期一览
 
-### 2.3 BLE 条件任务（BLE 开启时创建，关闭时销毁）
+| 界面 | 创建时机 | 离开时 | 说明 |
+|---|---|---|---|
+| `start`（启动画面） | 冷启动时创建 | 切到主界面后删除 | 定时/触摸唤醒不创建 |
+| `main`（主界面） | 开机常驻 | 永不删除 | 后台 BLE 回调会刷新其标签 |
+| `sub_main`（双页菜单） | 从主界面进入时创建 | 进入 APP 时保留；仅返回时钟主界面时删除 | 含两页横向容器：第 1 页 6 个功能图标，第 2 页 5 个图标（4 个游戏 + 阅读，右下留空）；保留屏幕可保持返回后的焦点光标与页面位置 |
+| `mp3` | 进入时创建 | 返回二级菜单后删除 | 原已支持按需创建，本次纳入统一管理 |
+| `time_setting` | 进入时创建 | 返回二级菜单后删除 | `UNLOAD_START` 写回 RTC |
+| `pomodoro` | 进入时创建 | 返回二级菜单后删除 | `UNLOAD_START` 停止倒计时与刷新 |
+| `message`（弹窗） | 首次弹窗时创建 | 保留常驻 | 仅 4 个控件，弹窗叠在当前界面上 |
+| `power_setting` | 进入时创建 | 返回二级菜单后删除 | `UNLOAD_START` 保存电源设置 |
+| `data_sync` | 进入时创建 | 返回二级菜单后删除 | 重新进入时重新绑定复选框事件 |
+| `vocabulary` | 进入时创建 | 返回二级菜单后删除 | `UNLOAD_START` 结束会话并保存进度 |
+| 游戏屏幕（`game_zone.c` 动态创建） | 首次进入游戏时创建 | 保留隐藏屏幕（每次切换游戏清空子控件） | 不占 EEZ 屏幕编号；长按退出回二级菜单图标页 |
+| `ebook` 阅读器（`ebook_reader.c` 动态创建） | 首次进入阅读时创建 | 保留隐藏屏幕（书单/阅读/提示三视图复用） | 不占 EEZ 屏幕编号；长按退出回二级菜单图标页 |
 
-| 任务名 | 栈大小 | 源文件 | 说明 |
-|--------|--------|--------|------|
-| NimBLE Host (`ble_host_task`) | **4,096** | `sdkconfig.defaults:9` | BLE 协议栈 Host 层 |
-| NimBLE LL (Controller) | **~3,072** | NimBLE 内部 | BLE 链路层 (Link Layer) |
-| **BLE 小计** | **~7.2 KB** | | BLE 关闭时释放 |
+> 说明：`screens.c` 仍保留 EEZ 生成的 `create_screens()` 与 `tick_screen_*()` 接口，
+> 但启动流程已改为调用 `ui_nav_init()`，不再整批创建。
+> 若以后用 EEZ Studio 重新导出 `screens.c/.h` 导致 `objects_t` 字段增减，
+> 需要同步维护 `ui_nav.c` 中 `clear_screen_objects()` 的字段清单。
+> 电子书阅读器（`ebook_reader.c`）与游戏专区类似，使用代码动态创建的独立屏幕，
+> 不占 EEZ 屏幕编号与 `objects_t` 字段；阅读页固定 7 行 21px 行高，使用
+> `ui_font_reader_16`（16px 1bpp，GB2312 全集 6763 汉字 + 符号，约 2.29 MB 源码，
+> 编译后增加约 294 KB Flash）。阅读器静态缓冲：`s_page_buf` 1 KB、IO 缓冲 0.5 KB、
+> 书单文件名数组 1 KB；页码偏移表按需 `realloc`（每页 4 字节）。
+>
+> **阅读进度持久化（2026-12-29 新增）**：NVS 命名空间 `ebook`、键 `progress`，
+> 写入 68 字节 blob（`char book[64]` 文件名 + `uint32_t page` 页码）。进入阅读器时
+> 若记录的书仍在书单中，则直接打开该书并从上次页码续读（顺序分页重建偏移表，
+> 保证可往前翻）；无记录时显示书单。翻页、返回书单、退出阅读器均会保存。
+>
+> **退出与焦点约定**：第一页功能 APP 与第二页游戏/电子书长按或返回后统一回二级菜单
+> 图标页（`sub_main`）；二级菜单在进入任意 APP 时均不销毁（`release_old=false` / 直接
+> 切屏保留），因此输入层焦点缓存 `current_index` 与页面位置得以保留，返回后光标停在
+> 原图标上；仅从二级菜单返回时钟主界面时才销毁 `sub_main`。
 
-### 2.4 屏幕按需任务（切换页面时创建，离开时销毁）
+### 2.3 内存池与刷新配置
 
-| 任务名 | 栈大小 | 优先级 | 源文件 | 触发条件 |
-|--------|--------|--------|--------|----------|
-| `main_screen_update` | **3,072** | 5 | `main_screen_calls.c:237` | 主屏幕 60s 定时刷新 |
-| `pomodoro_screen_update` | **2,048** | 5 | `pomodoro_screen_calls.c:552` | 番茄钟 1s 计时刷新 |
-| `mp3_screen_update` | **3,072** | 5 | `mp3_screen_calls.c:716` | MP3 播放任务 |
-| `ds_ble_ctl` | **4,096** | 5 | `data_sync_screen_calls.c:192` | 数据同步页 BLE 控制 |
-| `pomodoro_audio` | **4,096** | 4 | `pomodoro_screen_calls.c:276` | 番茄钟结束播报（短生命周期） |
+| 配置 | 之前 | 现在 | 效果 |
+|---|---|---|---|
+| `CONFIG_LV_MEM_SIZE_KILOBYTES` | 96 → 80 | **56** | 从“全屏常驻”改为“按需创建”后，池峰值显著下降；再释放 24 KB 给系统堆 |
+| LVGL 任务栈 | 4 KB | **8 KB** | 修复双页菜单层级加深后绘制文字栈溢出 |
+| 静态文案 | `lv_label_set_text`（复制进 LVGL 池） | **`lv_label_set_text_static`** | 85 处初始文案改为直接引用 Flash 常量，减少池占用 |
+| 编译器优化 | `-Og`（Debug） | **`-O2`** | 软件渲染、字形解码与像素打包提速明显 |
+| LVGL tick / 刷新周期 | 40 ms / 33 ms | **10 ms / 20 ms** | 动画时间粒度 100 Hz，出帧请求 50 Hz（面板 HPM 上限 32 Hz） |
+| 按键采样周期 | 20 ms（随刷新周期） | **10 ms** | 通过 `lv_timer_set_period(lv_indev_get_read_timer(indev), 10)` 降低操作延迟 |
 
-### 2.5 ESP-IDF 内部任务
+实测（临时打开 `ui_nav` 调试日志，测试 main / sub_main / 打砖块 / pomodoro / time_setting 往返）：
+
+| 时刻 | LVGL 池可用/剩余 | 已用峰值 |
+|---|---|---|
+| 创建 main 后 | 45,948 / 55,252 | 9,304 B |
+| 创建 sub_main 后（主界面常驻） | 34,440 / 54,160 | 19,720 B |
+| 游戏运行期间 | — | 约 26,048 B |
+| 创建 time_setting 后（主界面 + 子菜单过渡） | 27,844 / 53,468 | **27,420 B** |
+| 返回主界面后 | 37,856 / 54,432 | 27,420 B |
+
+峰值仅使用约 **27.4 KB / 55 KB**，56 KB 池余量约 27 KB。验证完成后调试开关已置 0。
+
+> 注：后续为保留二级菜单焦点光标，进入第一页功能 APP 时也不再销毁 `sub_main`，
+> 因此功能页运行期与切屏过渡期同样是 `main + sub_main + app` 同时存在，峰值与上表
+> 过渡态（time_setting 创建瞬间 27,420 B）同一量级；游戏/阅读器的持久隐藏屏幕会额外
+> 常驻，但控件数量较少，仍低于 56 KB 池上限。
+
+---
+
+## 三、静态 RAM 明细（BSS / DATA）
+
+| 变量 | 源文件 | 大小 (bytes) | 说明 |
+|---|---|---|---|
+| `panel_buffer` | `lvgl_user.c` | 8,064 | 168×384 1-bit 全屏帧缓冲 |
+| LVGL 内存池（`.bss`） | LVGL | **57,344** | `CONFIG_LV_MEM_SIZE_KILOBYTES=56` |
+| `s_progress[2078]` | `vocabulary_screen_calls.c` | 6,234 | 词库进度，3 字节/词（含 `last_review_day`） |
+| `s_state`（MP3 状态） | `mp3_screen_calls.c` | ~4,124 | 含 `paths[32][128]` 文件列表 |
+| `s_page_focus_list[12]` | `lvgl_indev.c` | ~1,600 | 每个界面缓存焦点控件列表 |
+| 电子书阅读器静态缓冲 | `ebook_reader.c` | ~2,560 | 书单数组 16×64 B + 页缓冲 1 KB + IO 512 B 等 |
+| 电源键任务静态栈 + TCB | `aw32001.c` | ~3,200 | 改用 `xTaskCreateStatic` 后不依赖堆 |
+| `objects` | `screens.h` | ~290 | 约 72 个 `lv_obj_t *` 指针 |
+| 其他驱动/状态变量 | 多处 | 若干 | SPI 锁、NVS 状态、BLE 状态、传感器句柄等 |
+| **DRAM `.data + .bss` 合计** | — | **103,172** | 约 101 KB |
+
+动态部分：LVGL 绘制缓冲 `draw_buffer_sz = 384×168/8 + 8 = 8,072 B` 在启动时通过
+`heap_caps_calloc` 分配，计入系统堆。
+
+---
+
+## 四、FreeRTOS 任务栈
+
+### 4.1 常驻任务
+
+| 任务名 | 栈大小 | 优先级 | 创建方式 | 说明 |
+|---|---|---|---|---|
+| `LVGL` | **8,192** | 2 | 动态（创建失败会打印错误日志） | 渲染与输入轮询 |
+| `main` | 8,192 | 1 | ESP-IDF 创建 | `app_main()` 返回后释放 |
+| `imu_flip_detection` | 4,096 | 3 | 动态 | 翻转检测（本次补充失败日志） |
+| `aw96103_touch_task` | 1,024 | 10 | 动态 | 触摸按键中断处理 |
+| `pwr_key_monitor` | 3,072 | 5 | **静态** | 电源键长按关机检测 |
+| `battery_task` | 2,300 | 3 | 动态 | 电量监测 |
+| `stcc4_measurement_task` | 2,536 | 5 | 动态，仅主屏显示期间存在 | CO2/温湿度测量（本次补充失败日志） |
+| `esp_timer` / IDLE / Timer 守护 | ~4,000 / ~1,500 / ~2,000 | — | 系统内部 | — |
+
+### 4.2 按界面创建的任务
+
+| 任务名 | 栈大小 | 创建时机 | 说明 |
+|---|---|---|---|
+| `main_screen_update` | 3,072 | 主界面显示时 | 60 s 定时刷新，离开主界面停止 |
+| `mp3_screen_update` | 3,072 | MP3 界面加载后 | 播放/进度刷新 |
+| `pomodoro_screen_update` | 2,048 | 番茄钟界面加载后 | 倒计时结束/状态刷新 |
+| `pomodoro_audio` | 4,096 | 番茄钟结束提示音时 | 短生命周期 |
+| `ds_ble_ctl` | 4,096 | 首次进入数据同步页 | BLE 广播开关控制（本次补充失败日志） |
+
+### 4.3 BLE 任务（数据同步开启时）
 
 | 任务名 | 栈大小 | 说明 |
-|--------|--------|------|
-| `esp_timer` | **~4,096** | 首个 esp_timer_start() 时创建 |
-| IDLE (空闲任务) | **~1,536** | FreeRTOS 自动创建 |
-| FreeRTOS Timer 守护 | **~2,048** | configUSE_TIMERS=1 (默认开启) |
-| **系统内部小计** | **~7.7 KB** | |
-
-> **注**: ESP32-H2 为单核 RISC-V，无 IPC 任务（双核 ESP32 需 ~2KB）。
+|---|---|---|
+| NimBLE Host | 4,096 | `CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE` |
+| NimBLE 控制器 | 内部 | 连接/广播时内部占用系统堆（MSYS/ACL 等约 13 KB，块数配置见下） |
 
 ---
 
-## 三、堆分配（动态内存）
+## 五、系统堆与动态分配
 
-### 3.1 永久分配（启动时分配至 deep sleep）
+| 项目 | 大小 / 状态 | 说明 |
+|---|---|---|
+| 启动可用系统堆 | **112 KiB + 10 KiB**（另 3 KiB RTCRAM） | 启动日志 `heap_init` 实测：0x40831090 处 112 KiB、0x4084D380 处 10 KiB |
+| 初始化后空闲堆 | 约 72 KB（估算） | 80 KB 池时实测 47.6–47.9 KB，56 KB 池释放 24 KB 后推算；含主界面、LVGL 绘制缓冲、各常驻任务栈（蓝牙未启用） |
+| LVGL 绘制缓冲 | 8,072 B | `heap_caps_calloc(INTERNAL | 8BIT)` |
+| 临时大块分配 | 2–4 KB | MP3 读缓冲 2 KB、BLE JSON 4 KB/2 KB、I2S stream 2 KB、NVS 序列化等 |
+| 界面 LVGL 对象 | 随界面创建/销毁 | 主界面常驻；功能/设置界面离开即释放；`sub_main` 进入 APP 时保留、仅回时钟销毁；游戏/阅读器首次进入后常驻隐藏屏幕，峰值出现在 `main + sub_main + app` 或 `main + sub_main + 游戏/阅读器` 同时存在时 |
 
-| 分配项 | 大小 (bytes) | 分配方式 | 源文件 |
-|--------|-------------|----------|--------|
-| **LVGL 内存池** | **49,152** | lv_init 内部分配 | `CONFIG_LV_MEM_SIZE_KILOBYTES=48` |
-| LVGL draw buffer | 8,072 | `heap_caps_calloc(INTERNAL\|8BIT)` | `lvgl_user.c:200` |
-| NimBLE MSYS 内存池 | ~6,600 | nimble_port_init 内部 | 6×MSYS_1 + 12×MSYS_2 blocks |
-| NimBLE host + 控制器结构 | ~4,000 | nimble_port_init 内部 | 连接/GATT 服务表/CCC descriptor |
-| FATFS 缓冲区 | ~3,000 | FATFS 内部 | max_open_files=5, LFN_HEAP, CP936 |
-| SPI DMA 描述符 | ~500 | spi_bus_initialize(DMA) | trans_queue_depth=1 |
-| I2C 总线内部 | ~500 | I2C master 驱动 | 设备列表/mutex |
-| 各 esp_timer handle | ~500 | 约 5 个 timer | lvgl_tick + idle + ble_timeout + main_screen + mp3_ui |
-| 各 FreeRTOS 队列 | ~200 | xQueueCreate ×3 | touch_int(40B) + stcc4(28B) + ble_cmd(8B) |
-| 各 FreeRTOS 信号量 | ~100 | xSemaphoreCreate* | spi_mutex + lcd_flush_done |
-| ICM42670 设备结构 | ~40 | calloc | `imu.c:83` |
-| ST7305 面板结构 | ~60 | calloc | `st7305_2p9.c:70` |
-| ADC 电量估算结构 | ~200 | adc_battery_estimation_create | `battery.c:168` |
-| LVGL 字体 glyph 缓存 | ~500 | LVGL 内部 | 按需缓存 |
-| **永久堆小计** | **~73.4 KB** | | |
+NimBLE 缓冲配置（`sdkconfig`）：
 
-### 3.2 临时分配（动态 malloc/free）
+- `CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=6`、`CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=12`
+- `CONFIG_BT_NIMBLE_ACL_BUF_COUNT=24`、`CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=512`
 
-| 分配项 | 大小 (bytes) | 生命周期 | 触发场景 |
-|--------|-------------|----------|----------|
-| BLE history JSON buffer | 4,096 | 单次同步 | `ble.c:596` BLE 历史记录同步时 |
-| BLE JSON 临时 buffer | 2,048 | 单次读写 | `ble.c:684` BLE 读特征值时 |
-| BLE frame 分片 buffer | ~600 | 单次分片 | `ble.c:551` history 分片发送 |
-| I2S 音频 stream buffer | 2,048 | 单次播放 | `max98357.c:329/486` WAV 播放 |
-| MP3 read chunk buffer | 2,048 | MP3 任务生命周期 | `mp3_screen_calls.c:526` |
-| ST7305 清屏 buffer (DMA) | 8,064 | 启动一次性 | `lvgl_user.c:175` |
-| NVS JSON 序列化 | 512-2,048 | 单次操作 | `nvs_storage.c:46/146` |
-| cJSON parse 临时 | 500-1,000 | 单次解析 | BLE JSON 解析 |
-| playlist 文件列表 | ~4,100 | 进入 MP3 页 | `mp3_screen_calls` (当前实际在 BSS) |
-| **临时堆峰值** | **~12-20 KB** | | |
+如需进一步省堆，可把 ACL/MSYS 块数下调（单连接同步场景），代价是 BLE 传输吞吐略降。
 
 ---
 
-## 四、完整汇总
+## 六、Flash / 分区占用
 
-```
-FocusTimer RAM 全景图 (ESP32-H2 320KB SRAM) [v1.0.2 更新]
-═══════════════════════════════════════════════════════════════════
-
-  类别                      大小            占比
-
-  BSS/DATA 静态段           14.2 KB         4.4%   ▓▓▓▓
-  FreeRTOS 内核              3.5 KB         1.1%   ▓
-  系统内部任务栈             7.7 KB         2.4%   ▓▓
-  常驻任务栈                18.1 KB         5.7%   ▓▓▓▓▓▓  ← v1.0.2 增加
-  临时任务栈(main)           8.0 KB         2.5%   ▓▓▓  (启动后回收)
-  BLE 条件任务栈             7.2 KB         2.2%   ▓▓  (BLE关闭回收)
-  屏幕按需任务栈             8.2 KB         2.6%   ▓▓▓ (最多同时1个)
-  永久堆分配                73.4 KB        22.9%   ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓
-  临时堆分配(峰值)          20.0 KB         6.3%   ▓▓▓▓▓▓
-
-  ─────────────────────────────────────────────
-  常驻 + BLE 开启 ≈ 124 KB   38.8%  ← v1.0.2 增加
-  常驻 + BLE 关闭 ≈ 110 KB   34.4%  (BLE 关省 ~14KB)
-  峰值 (全开+MP3) ≈ 154 KB   48.1%
-
-  剩余可用堆     ≈ 166~210 KB  52~66%
-```
+| 区域 | 大小 | 已用 | 占比 |
+|---|---|---|---|
+| app 分区（`0x10000`） | 3 MB | **2,243,200 B** | **71.3%**（余约 881 KB） |
+| 音频分区（`0x310000`） | 256 KB | 176,840 B（`timeout.bin`） | 67.5%（余约 83 KB） |
+| NVS 分区（`0x9000`） | 20 KB | 词库进度 6,234 B + 电子书进度 68 B + 设置/记录/元数据 | 有余量 |
+| phy_init | 8 KB | 射频校准 | — |
+| 未分配尾部（`0x350000` 起） | 704 KB | — | 可扩展 |
 
 ---
 
-## 五、前五大内存消费者
+## 七、已实施和待评估的优化
 
-| 排名 | 消费项 | 大小 | 占总量 | 可优化空间 |
-|------|--------|------|--------|-----------|
-| 🥇 | **LVGL 内存池** | 49.2 KB | 15.4% | 可减至 32KB（省 17KB），需验证 widget 峰值 |
-| 🥈 | **常驻+系统任务栈** | 25.8 KB | 8.1% | v1.0.2 增加了 imu/pwr_key 栈，需实测高水位 |
-| 🥉 | **BSS 静态段** | 14.2 KB | 4.4% | mp3_state_t 的 file_list(4.1KB) 可改堆分配 |
-| 4 | **NimBLE BLE 栈** | 17.9 KB | 5.6% | BLE 关闭时全部释放（已实现） |
-| 5 | **DMA/音频 buffer (临时)** | ~16 KB | 5.0% | 可与 LVGL draw buf 复用 |
+### 已实施
 
----
+- 界面按需创建 + 销毁：LVGL 池由 96→80→**56 KB**，释放 40 KB 给系统堆，同时解决 48 KB 池时大号时钟字形渲染失败的死循环问题。
+- 界面销毁时同步清理 `objects` 指针与输入层焦点缓存，避免悬空指针。
+- LVGL 任务栈 4→8 KB，静态分配电源键任务栈避免堆不足时创建失败。
+- 所有关键 `xTaskCreate` 补充失败日志（LVGL、IMU、STCC4、数据同步任务）。
+- 静态文案改用 `lv_label_set_text_static`。
+- `-O2` 编译、LVGL tick 10 ms、刷新周期 20 ms、90° 旋转刷屏快速路径、按键采样 10 ms、游戏 tick 33 ms、切页动画 150 ms。
+- 电子书阅读器：按需扫描书单、固定 7 行分页、页码偏移表按需扩容、阅读进度 NVS 续读（`ebook` / `progress`）。
+- 统一交互：所有 APP 退出回二级菜单图标页；`sub_main` 进入 APP 时保留，返回后保持原图标焦点与页面位置。
+- 游戏专区与阅读器复用独立隐藏屏幕，不进入 EEZ `objects_t` 生命周期，避免反复创建销毁。
 
-## 六、已实施的优化措施
+### 可选后续（按收益排序）
 
-| 优化项 | 效果 | 配置位置 |
-|--------|------|----------|
-| NimBLE Host 栈 4096（默认 5120+） | 省 ~1-2 KB | `sdkconfig.defaults:9` |
-| BLE 最小化: 1连接/0绑定/1CCCD/无SC | 大幅缩减 NimBLE 内部结构 | `sdkconfig.defaults:12-16` |
-| LVGL 1-bit 单色帧缓冲 | 仅 8KB（24-bit 需 64KB+） | `sdkconfig.defaults:31` |
-| LVGL 内存池 48KB | 合理范围 | `sdkconfig.defaults:32` |
-| SPI DMA trans_queue_depth=1 | 单描述符 | `sys_init.c:119` |
-| LVGL PARTIAL 渲染模式 | 无需双缓冲 | `lvgl_user.c:208` |
-| BLE 动态 init/deinit | BLE 关时回收 ~14KB | `ble.c:137-166` |
-| FATFS_LFN_HEAP | 长文件名用堆非 BSS | `sdkconfig.defaults:25` |
-| FreeRTOS tickless idle | 省电 + 减少 tick 开销 | `sdkconfig.defaults:30` |
-| 关闭 NimBLE 50 特性支持 | BLE 4.2 模式，减少协议栈 | `sdkconfig.defaults:20` |
-| MP3 任务后台运行 | 允许离开 MP3 页后继续播放 | `CLAUDE.md` 描述 |
-| v1.0.2: imu_flip_detection 栈 1024→4096 | 修复屏幕翻转崩溃 | `imu.c:689` |
-| v1.0.2: pwr_key_monitor 栈 512→4096 | 修复无法关机问题 | `aw32001.c:592` |
-| v1.0.2: aw32001 错误处理增强 | 防止初始化失败崩溃 | `aw32001.c:570-620` |
-
----
-
-## 七、优化建议（按性价比排序）
-
-### 高性价比
-
-1. **LVGL 内存池 48KB → 32KB**（省 16KB）
-   - 条件：需验证所有 9 个屏幕中 widget 峰值分配量 < 32KB
-   - 风险：低。1-bit 色深下每个 widget 极轻量
-
-2. **ds_ble_ctl 栈 4096 → 2048**（省 2KB）
-   - 该任务仅：收队列 → 调 ble_set_advertising_enabled → 更新 UI label
-   - 风险：几乎为零
-
-3. **mp3_state_t 的 file_list 从 BSS 搬至堆**（省 4.1KB 常驻）
-   - 改为进入 MP3 页面时 malloc，退出时 free
-   - 风险：低
-
-### 中等性价比
-
-4. **aw96103_touch_task 栈 1024 → 768 或 512**（省 ~0.5KB）
-   - 仅读 I2C 寄存器 + 调回调函数
-   - 需水位实测
-
-5. **stcc4_measurement_task 栈 2536 → 2048**（省 ~0.5KB）
-   - 需水位实测确认
-
-### 低优先级（收益小/有风险）
-
-6. **LVGL 任务栈 4096 → 3072**（省 1KB）
-   - LVGL 渲染调用链可能较深，需实测
-
-7. **NimBLE Host 栈 4096 → 3072**（省 1KB）
-   - 有栈溢出导致 BLE 崩溃风险
-
-8. **MSYS_2_BLOCK_COUNT 12 → 8**（省 ~1.5KB）
-   - 需验证 history 分片发送时 mbuf 不耗尽
+1. **局部刷屏只发脏区**：利用 ST7305 `CASET/RASET` 窗口接口（x 需按 12 像素、y 按 2 行对齐），把每次固定 8,064 B 的 SPI 传输缩到脏区，预计局部更新每次再省 1–2 ms。需要仔细处理旋转后的坐标映射。
+2. **CPU 主频**：当前 `PM_MAX_FREQ_MHZ=96`，空闲可降到 48 MHz。若追求更顺滑的游戏/动画，可把上限提到 160 MHz，代价是耗电增加。
+3. **MP3 文件列表按需分配**：`paths[32][128]` 约 4 KB 常驻 BSS，可改为进入 MP3 页分配、离开释放（注意 MP3 后台播放时仍需要文件列表，需在停止播放后释放）。
+4. **任务栈高水位测量**：用 `uxTaskGetStackHighWaterMark` 实测后收紧 `imu`/`battery`/`stcc4` 等任务栈，可省 2–4 KB 堆。
+5. **NimBLE 缓冲瘦身**：单连接场景下调 `ACL_BUF_COUNT`、`MSYS_2_BLOCK_COUNT`，可省 4–7 KB 堆。
+6. **局部刷屏进一步提速**：切页动画期间整屏渲染打包约 8–12 ms（-O2 前更慢），如需更高全屏帧率可配合主频提升或缩短动画。
 
 ---
 
 ## 八、结论
 
-FocusTimer 在 ESP32-H2 320KB SRAM 平台上内存使用整体健康：
-
-- **常驻**（主屏幕 + BLE 关闭）: **~110 KB**，占总量 34%
-- **常态**（主屏幕 + BLE 开启）: **~124 KB**，占总量 39%
-- **峰值**（全功能 + MP3 播放）: **~154 KB**，占总量 48%
-- **剩余可用** 始终在 **166 KB 以上**
-
-**内存不是当前瓶颈**。v1.0.2 版本增加了 imu_flip_detection 和 pwr_key_monitor 的任务栈大小（从 1KB/0.5KB 增加到 4KB），以修复崩溃和无法关机的问题。虽然这增加了约 6.5KB 的常驻内存占用，但仍在安全范围内。
-
-最大的单一优化点是 LVGL 内存池（48→32KB 可省 16KB），其次是 mp3 文件列表 BSS→堆（省 4KB 常驻），均为锦上添花而非必要。
+- **Flash 仍有余量**：加入电子书阅读器及 16px GB2312 全集字库后 app 占用 2,243,200 B（71.3%），剩余约 881 KB，另有 704 KB 未分区空间。
+- **RAM 已比上一版宽松**：LVGL 池降到 56 KB 并把界面改为按需创建后，LVGL 池实测峰值仅约 27.4 KB（剩余约 27 KB）；启动可用堆为 112 KiB + 10 KiB，初始化后空闲堆估算约 72 KB（上一版 80 KB 池时约 48 KB），电源键/主屏/数据同步等任务创建都有充足余量。
+- **界面生命周期**：主界面常驻；EEZ 次级界面进入时创建、返回二级菜单时销毁；`sub_main` 进入 APP 时保留、仅回时钟销毁；`message` 首次使用后常驻；游戏与电子书使用常驻隐藏屏幕。后续新增 EEZ 界面统一走 `ui_nav_to()` 即可自动获得清理与焦点缓存维护。

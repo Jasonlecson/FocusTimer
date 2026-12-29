@@ -11,6 +11,18 @@
 
 FocusTimer是一款结合了经典番茄工作法的专注时钟，采用乐鑫ESP32-H2低功耗蓝牙SoC作为主控，搭配2.9英寸全反射式显示屏，在提供清晰视觉体验的同时实现极低的功耗。
 
+### 主要功能
+
+- 番茄钟计时（专注/休息时长可配置）、时钟与日期显示
+- CO2 浓度、温湿度、电池电量环境监测
+- 三颗触摸按键（左/中/右）操作，无触摸屏
+- 双页二级菜单：第 1 页 6 个功能入口，第 2 页 4 个小游戏 + 电子书阅读
+- 小游戏专区：打砖块、Flappy Bird、记忆翻牌、单词四选一
+- 背单词：CET-6 词库 + 艾宾浩斯间隔复习，学习进度断电保存
+- TXT 电子书阅读器：UTF-8 文本、GB2312 16px 点阵字库、自动记住上次书名与页码（NVS 续读）
+- MP3/WAV 音频播放（SD 卡）、翻转检测、蓝牙时间同步与数据同步
+- 自动 light sleep / deep sleep 低功耗管理
+
 ## 开发平台
 
 ### 硬件平台
@@ -79,7 +91,10 @@ focus_timer/
 │   └── wav_to_partition_bin.py  # WAV转分区bin工具
 │
 ├── docs/                   # 文档
-│   └── audio_partition.md  # 音频分区使用说明
+│   ├── audio_partition.md       # 音频分区使用说明
+│   ├── settings_api.md          # 设置与 NVS API 约定
+│   ├── memory_analysis.md       # 内存 / Flash 占用分析（当前版本）
+│   └── flash_analysis.md        # Flash 占用历史分析
 │
 ├── managed_components/     # ESP-IDF管理的组件
 │   └── ...
