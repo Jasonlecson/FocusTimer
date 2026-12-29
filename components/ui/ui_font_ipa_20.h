@@ -8,8 +8,8 @@
  *
  * 生成命令:
  * lv_font_conv --bpp 1 --size 20 --no-compress \
- *   --font NotoSansSC-VF.ttf \
- *   --symbols "æðŋɑɒɔəɚεɜɝɡɪʃʊʌʒˈˌːθ" \
+ *   --font segoeui.ttf \
+ *   --symbols "æðŋɑɒɔəɚɛɜɝɡɪʃʊʌʒˈˌːθ" \
  *   --range 32-127 \
  *   --format lvgl \
  *   -o ui_font_ipa_20.c
@@ -38,7 +38,7 @@ extern "C" {
  *   ɔ (U+0254) - 如 door
  *   ə (U+0259) - 如 about
  *   ɚ (U+025A) - 如 water
- *   ε (U+025B) - 如 bed
+ *   ɛ (U+025B) - 如 bed
  *   ɜ (U+025C) - 如 bird
  *   ɝ (U+025D) - 如 bird
  *   ɡ (U+0261) - 如 go

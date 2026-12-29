@@ -9,7 +9,7 @@
 | `CET6_original.json` | 1.5 MB | 原始词库（JSON 格式，保留） |
 | `cet6_vocabulary.h` | 595 KB | C 语言头文件（词库数据） |
 | `cet6_vocabulary.c` | 1.7 KB | C 语言源文件（查询接口） |
-| `ui_font_ipa_20.c` | 31 KB | IPA 音标字体（LVGL 格式） |
+| `ui_font_ipa_20.c` | 26 KB | IPA 音标字体（LVGL 格式） |
 | `ui_font_ipa_20.h` | 1.2 KB | IPA 字体头文件 |
 | `convert_to_embedded.py` | 6.9 KB | JSON 转 C 数组脚本 |
 | `analyze_phonetic_v2.py` | 4.2 KB | 音标字符分析脚本 |
@@ -35,7 +35,7 @@
 ### IPA 字体
 - **字体大小**: 20px
 - **颜色深度**: 1-bit (单色)
-- **包含字符**: ASCII (32-127) + 23 个 IPA 字符
+- **包含字符**: ASCII (32-127) + 21 个 IPA 字符（完整覆盖词库音标，源字体 Segoe UI）
 - **文件大小**: 31 KB
 
 ## 🚀 使用方法
@@ -110,7 +110,7 @@ IPA 字体:     ~31 KB
 | ɔ | U+0254 | door | 长元音 |
 | ə | U+0259 | about | 中央元音 |
 | ɚ | U+025A | water | 卷舌元音 |
-| ε | U+025B | bed | 短元音 |
+| ɛ | U+025B | bed | 短元音 |
 | ɜ | U+025C | bird | 长元音 |
 | ɝ | U+025D | bird | 卷舌长元音 |
 | ɡ | U+0261 | go | 浊软腭塞音 |
@@ -136,24 +136,28 @@ python convert_to_embedded.py
 ### 重新生成 IPA 字体
 ```bash
 lv_font_conv --bpp 1 --size 20 --no-compress \
-  --font NotoSansSC-VF.ttf \
-  --symbols "æðŋɑɒɔəɚεɜɝɡɪʃʊʌʒˈˌːθ" \
+  --font segoeui.ttf \
+  --symbols "æðŋɑɒɔəɚɛɜɝɡɪʃʊʌʒˈˌːθ" \
   --range 32-127 \
   --format lvgl \
   -o ui_font_ipa_20.c
+
+# 生成后需把文件头的
+#   #ifdef LV_LVGL_H_INCLUDE_SIMPLE ... #endif
+# 改成单行 `#include "lvgl.h"`（ESP-IDF 构建定义了 LV_CONF_INCLUDE_SIMPLE 而非 LV_LVGL_H_INCLUDE_SIMPLE）
 ```
 
 ## 📝 注意事项
 
-1. **字体文件**: `NotoSansSC-VF.ttf` 需要从系统字体目录复制
+1. **字体文件**: 音标字体的 `segoeui.ttf` 取自 Windows 系统字体目录（`C://Windows//Fonts//segoeui.ttf`）；`NotoSansSC-VF.ttf` 用于生成中文 UI 字库
 2. **编码**: 所有文件使用 UTF-8 编码
-3. **内存**: 词库数据存储在 Flash 中，不占用 RAM
+3. **内存**: 词库数据存储在 Flash 中，不占用 RAM；代码里显示音标前会过滤零宽空格 U+200B 并把全角分号 `；` 换成 ASCII `;`（字体未收录全角字符）
 4. **更新**: 如需更新词库，只需替换 `CET6_original.json` 并重新运行转换脚本
 
 ## 📚 数据来源
 
 - **词库**: [KyleBing/english-vocabulary](https://github.com/KyleBing/english-vocabulary)
-- **字体**: [Noto Sans](https://fonts.google.com/noto/specimen/Noto+Sans)
+- **字体**: IPA 音标用 Segoe UI（Windows 系统字体）；中文 UI 字库用 [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC)（与思源黑体同源）
 - **工具**: [lv_font_conv](https://github.com/lvgl/lv_font_conv)
 
 ## ✅ 验证

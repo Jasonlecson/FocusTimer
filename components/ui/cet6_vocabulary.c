@@ -5,6 +5,8 @@
  * 提供词库查询和访问功能
  */
 
+#include <stddef.h>
+
 #include "cet6_vocabulary.h"
 
 /**
