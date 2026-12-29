@@ -13,7 +13,7 @@
 #include "spi_shared_lock.h"
 
 #define TAG "lvgl_user"
-#define LVGL_TICK_PERIOD_MS 40
+#define LVGL_TICK_PERIOD_MS 10
 #define LVGL_PALETTE_SIZE 8
 
 // LVGL library is not thread-safe, this example will call LVGL APIs from different tasks, so use a mutex to protect it
@@ -70,47 +70,91 @@ static void lvgl_flush_cb_partial(lv_display_t *disp, const lv_area_t *area, uin
     uint8_t *bitmap = px_map + LVGL_PALETTE_SIZE;
 
     // 将 LVGL 计算出的局部差异直接覆盖到位映射全局缓存 (Shadow Buffer)
-    for (int log_y = 0; log_y < log_height; log_y++)
+    if (display_rotation == LV_DISPLAY_ROTATION_90 &&
+        area->x1 >= 0 && area->x2 < LCD_V_RES &&
+        area->y1 >= 0 && area->y2 < LCD_H_RES)
     {
-        for (int log_x = 0; log_x < log_width; log_x++)
+        /* 90° 旋转专用快速路径：去掉内层循环的分支/除法/取模 */
+        const int panel_row_bytes = LCD_H_RES / 4;
+        for (int log_y = 0; log_y < log_height; log_y++)
         {
-            bool is_set = bitmap[log_y * stride + (log_x / 8)] & (1 << (7 - (log_x % 8)));
+            const int phys_x = LCD_H_RES - 1 - (area->y1 + log_y);
+            const int real_x = phys_x >> 2;
+            const uint8_t bit_hi = (uint8_t)(1u << (7 - ((phys_x & 3) * 2)));
+            const uint8_t bit_lo = (uint8_t)(bit_hi >> 1);
+            const uint8_t *src_row = bitmap + log_y * stride;
+            int x = area->x1;
+            int lx = 0;
 
-            int point_phys_x = area->x1 + log_x;
-            int point_phys_y = area->y1 + log_y;
-
-            if (display_rotation == LV_DISPLAY_ROTATION_90)
+            if (x & 1)
             {
-                point_phys_x = LCD_H_RES - 1 - (area->y1 + log_y);
-                point_phys_y = area->x1 + log_x;
+                /* 起始列为奇数时先单独处理，保证后续成对写入落在同一字节 */
+                uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
+                uint8_t bit = (src_row[0] & 0x80u) ? bit_lo : 0;
+                *dst = (uint8_t)((*dst & ~bit_lo) | bit);
+                x++;
+                lx++;
             }
-            else if (display_rotation == LV_DISPLAY_ROTATION_180)
+            for (; lx + 1 < log_width; lx += 2, x += 2)
             {
-                point_phys_x = LCD_H_RES - 1 - (area->x1 + log_x);
-                point_phys_y = LCD_V_RES - 1 - (area->y1 + log_y);
+                uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
+                uint8_t hi = (src_row[lx >> 3] & (uint8_t)(0x80u >> (lx & 7))) ? bit_hi : 0;
+                int lx1 = lx + 1;
+                uint8_t lo = (src_row[lx1 >> 3] & (uint8_t)(0x80u >> (lx1 & 7))) ? bit_lo : 0;
+                *dst = (uint8_t)((*dst & ~(uint8_t)(bit_hi | bit_lo)) | hi | lo);
             }
-            else if (display_rotation == LV_DISPLAY_ROTATION_270)
+            if (lx < log_width)
             {
-                point_phys_x = area->y1 + log_y;
-                point_phys_y = LCD_V_RES - 1 - (area->x1 + log_x);
+                uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
+                uint8_t bit = (src_row[lx >> 3] & (uint8_t)(0x80u >> (lx & 7))) ? bit_hi : 0;
+                *dst = (uint8_t)((*dst & ~bit_hi) | bit);
             }
-
-            if (point_phys_x >= 0 && point_phys_x < LCD_H_RES && point_phys_y >= 0 && point_phys_y < LCD_V_RES)
+        }
+    }
+    else
+    {
+        for (int log_y = 0; log_y < log_height; log_y++)
+        {
+            for (int log_x = 0; log_x < log_width; log_x++)
             {
-                uint real_x = point_phys_x / 4;
-                uint real_y = point_phys_y / 2;
-                uint write_byte_index = real_y * (LCD_H_RES / 4) + real_x;
-                uint one_two = (point_phys_y % 2 == 0) ? 0 : 1;
-                uint line_bit_4 = point_phys_x % 4;
-                uint8_t write_bit = 7 - (line_bit_4 * 2 + one_two);
+                bool is_set = bitmap[log_y * stride + (log_x / 8)] & (1 << (7 - (log_x % 8)));
 
-                if (is_set)
+                int point_phys_x = area->x1 + log_x;
+                int point_phys_y = area->y1 + log_y;
+
+                if (display_rotation == LV_DISPLAY_ROTATION_90)
                 {
-                    panel_buffer[write_byte_index] |= (1 << write_bit);
+                    point_phys_x = LCD_H_RES - 1 - (area->y1 + log_y);
+                    point_phys_y = area->x1 + log_x;
                 }
-                else
+                else if (display_rotation == LV_DISPLAY_ROTATION_180)
                 {
-                    panel_buffer[write_byte_index] &= ~(1 << write_bit);
+                    point_phys_x = LCD_H_RES - 1 - (area->x1 + log_x);
+                    point_phys_y = LCD_V_RES - 1 - (area->y1 + log_y);
+                }
+                else if (display_rotation == LV_DISPLAY_ROTATION_270)
+                {
+                    point_phys_x = area->y1 + log_y;
+                    point_phys_y = LCD_V_RES - 1 - (area->x1 + log_x);
+                }
+
+                if (point_phys_x >= 0 && point_phys_x < LCD_H_RES && point_phys_y >= 0 && point_phys_y < LCD_V_RES)
+                {
+                    uint real_x = point_phys_x / 4;
+                    uint real_y = point_phys_y / 2;
+                    uint write_byte_index = real_y * (LCD_H_RES / 4) + real_x;
+                    uint one_two = (point_phys_y % 2 == 0) ? 0 : 1;
+                    uint line_bit_4 = point_phys_x % 4;
+                    uint8_t write_bit = 7 - (line_bit_4 * 2 + one_two);
+
+                    if (is_set)
+                    {
+                        panel_buffer[write_byte_index] |= (1 << write_bit);
+                    }
+                    else
+                    {
+                        panel_buffer[write_byte_index] &= ~(1 << write_bit);
+                    }
                 }
             }
         }
@@ -174,6 +218,18 @@ static void lvgl_user_init_common(esp_lcd_panel_handle_t panel_handle,
     // 初始化 panel_buffer 为白色，避免启动时显示黑屏
     memset(panel_buffer, 0xFF, sizeof(panel_buffer));
 
+    if (s_lcd_flush_done_sem == NULL)
+    {
+        s_lcd_flush_done_sem = xSemaphoreCreateBinary();
+        assert(s_lcd_flush_done_sem);
+    }
+    /* 先注册 DMA 完成回调，确保后续清屏 DMA 也能等到完成再释放缓冲区 */
+    ESP_LOGI(TAG, "Register io panel event callback for LVGL flush ready notification");
+    const esp_lcd_panel_io_callbacks_t cbs = {
+        .on_color_trans_done = notify_lvgl_flush_ready,
+    };
+    esp_lcd_panel_io_register_event_callbacks(io_handle, &cbs, NULL);
+
     if (!oneshot)
     {
         // 屏幕分辨率为 168x384。
@@ -184,6 +240,11 @@ static void lvgl_user_init_common(esp_lcd_panel_handle_t panel_handle,
         {
             memset(clear_buf, 0xFF, full_sz); // 0xFF(白色)，避免黑屏闪烁
             esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, 168, 384, clear_buf);
+            /* tx_color 是异步 DMA，必须等传输完成后再释放缓冲区，否则 DMA 可能踩到已释放内存 */
+            if (xSemaphoreTake(s_lcd_flush_done_sem, pdMS_TO_TICKS(300)) != pdTRUE)
+            {
+                ESP_LOGW(TAG, "clear screen DMA timeout");
+            }
             free(clear_buf);
         }
     }
@@ -198,11 +259,6 @@ static void lvgl_user_init_common(esp_lcd_panel_handle_t panel_handle,
     }
     lv_init();
 
-    if (s_lcd_flush_done_sem == NULL)
-    {
-        s_lcd_flush_done_sem = xSemaphoreCreateBinary();
-        assert(s_lcd_flush_done_sem);
-    }
     // create a lvgl display
     lvgl_display = lv_display_create(LCD_H_RES, LCD_V_RES);
     // associate the i2c panel handle to the display
@@ -229,12 +285,10 @@ static void lvgl_user_init_common(esp_lcd_panel_handle_t panel_handle,
     lv_theme_t *th = lv_theme_mono_init(lvgl_display, false, LV_FONT_DEFAULT);
     lv_display_set_theme(lvgl_display, th);
 
-    ESP_LOGI(TAG, "Register io panel event callback for LVGL flush ready notification");
-    const esp_lcd_panel_io_callbacks_t cbs = {
-        .on_color_trans_done = notify_lvgl_flush_ready,
-    };
-    /* Register done callback */
-    esp_lcd_panel_io_register_event_callbacks(io_handle, &cbs, lvgl_display);
+    /* 在启动 LVGL 任务之前先设置好横屏方向，避免 LVGL 任务先跑起来用竖屏默认参数渲染 */
+    _lock_acquire(&lvgl_api_lock);
+    lv_display_set_rotation(lvgl_display, LV_DISPLAY_ROTATION_90);
+    _lock_release(&lvgl_api_lock);
 
     if (!oneshot)
     {
@@ -247,14 +301,8 @@ static void lvgl_user_init_common(esp_lcd_panel_handle_t panel_handle,
         ESP_ERROR_CHECK(esp_timer_start_periodic(lvgl_tick_timer, LVGL_TICK_PERIOD_MS * 1000));
 
         ESP_LOGI(TAG, "Create LVGL task");
-        xTaskCreate(lvgl_port_task, "LVGL", 4 * 1024, NULL, 2, NULL);
+        xTaskCreate(lvgl_port_task, "LVGL", 8 * 1024, NULL, 2, NULL);
     }
-
-    // Lock the mutex due to the LVGL APIs are not thread-safe
-    _lock_acquire(&lvgl_api_lock);
-    // 以384为宽，168为高，横屏
-    lv_display_set_rotation(lvgl_display, LV_DISPLAY_ROTATION_90);
-    _lock_release(&lvgl_api_lock);
 }
 
 void lvgl_user_init(esp_lcd_panel_handle_t panel_handle, esp_lcd_panel_io_handle_t io_handle)

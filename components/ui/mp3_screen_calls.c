@@ -159,7 +159,10 @@ static void s_format_mmss(uint32_t total_seconds, char *out, size_t out_size)
 {
 	uint32_t minutes = total_seconds / 60U;
 	uint32_t seconds = total_seconds % 60U;
-	snprintf(out, out_size, "%02lu:%02lu", (unsigned long)minutes, (unsigned long)seconds);
+	if (minutes > 99U) {
+		minutes = 99U;
+	}
+	snprintf(out, out_size, "%02u:%02u", (unsigned int)minutes, (unsigned int)seconds);
 }
 
 static esp_err_t s_parse_wav_header(FILE *f, wav_info_t *out_info)

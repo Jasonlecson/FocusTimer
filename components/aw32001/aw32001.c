@@ -11,12 +11,16 @@
 #define TAG "AW32001"
 
 #define PWR_KEY_LONG_PRESS_MS 2000 // 长按2秒触发shipping mode
-#define PWR_KEY_MONITOR_TASK_STACK_SIZE 4096
+#define PWR_KEY_MONITOR_TASK_STACK_SIZE 3072
 #define PWR_KEY_MONITOR_TASK_PRIORITY 5
 
 static QueueHandle_t gpio_evt_queue = NULL;
 static i2c_master_dev_handle_t dev_handle = NULL;
 aw32001_sys_status_t pwr_sys_status = {};
+
+/* 使用静态分配的栈/TCB，避免系统堆不足时任务创建失败导致电源键长按失效 */
+static StackType_t s_pwr_key_monitor_stack[PWR_KEY_MONITOR_TASK_STACK_SIZE];
+static StaticTask_t s_pwr_key_monitor_tcb;
 
 static aw32001_shipping_mode_cb_t s_shipping_mode_cb = NULL;
 static void *s_shipping_mode_cb_user_data = NULL;
@@ -606,14 +610,15 @@ void aw32001_power_key_init(void)
         return;
     }
 
-    // 创建监控任务
-    BaseType_t task_ok = xTaskCreate(pwr_key_monitor_task,
-                                     "pwr_key_monitor",
-                                     PWR_KEY_MONITOR_TASK_STACK_SIZE,
-                                     NULL,
-                                     PWR_KEY_MONITOR_TASK_PRIORITY,
-                                     NULL);
-    if (task_ok != pdPASS)
+    // 创建监控任务（静态分配，不依赖堆）
+    TaskHandle_t task_handle = xTaskCreateStatic(pwr_key_monitor_task,
+                                                 "pwr_key_monitor",
+                                                 PWR_KEY_MONITOR_TASK_STACK_SIZE,
+                                                 NULL,
+                                                 PWR_KEY_MONITOR_TASK_PRIORITY,
+                                                 s_pwr_key_monitor_stack,
+                                                 &s_pwr_key_monitor_tcb);
+    if (task_handle == NULL)
     {
         ESP_LOGE(TAG, "Power key monitor task create failed");
         return;
