@@ -18,6 +18,7 @@ typedef enum
     VIEW_FLAPPY,
     VIEW_MEMORY,
     VIEW_VOCAB,
+    VIEW_MAZE,
 } game_view_t;
 
 extern lv_obj_t *s_stage_root;
@@ -59,3 +60,8 @@ void vocab_setup(void);
 void vocab_left(void);
 void vocab_right(void);
 void vocab_center(void);
+
+void maze_setup(void);
+void maze_left(void);
+void maze_right(void);
+void maze_center(void);

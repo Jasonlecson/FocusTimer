@@ -573,14 +573,15 @@ void create_screen_sub_main() {
             int x;
             int y;
             int game_index; /* -1 表示阅读器入口 */
-        } game_tiles[5] = {
+        } game_tiles[6] = {
             {"\xEF\x80\x89", "打砖块", 42, 18, 0},
             {"\xEF\x92\xBA", "Flappy", 147, 18, 1},
             {"\xEF\x89\x8D", "记忆翻牌", 252, 18, 2},
             {"\xEF\xA2\x91", "四选一", 42, 82, 3},
             {"\xEF\x80\xAD", "阅读", 147, 82, -1},
+            {"\xEF\x81\x8E", "迷宫", 252, 82, 4},
         };
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 6; i++)
         {
             lv_obj_t *btn = lv_button_create(parent_obj);
             lv_obj_set_pos(btn, game_tiles[i].x, game_tiles[i].y);

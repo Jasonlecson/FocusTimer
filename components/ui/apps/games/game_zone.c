@@ -1,6 +1,6 @@
 /**
  * @file game_zone.c
- * @brief 游戏专区：打砖块 / Flappy Bird / 记忆翻牌 / 单词四选一
+ * @brief 游戏专区：打砖块 / Flappy Bird / 记忆翻牌 / 单词四选一 / 迷宫
  *
  * 只占用 1 个独立 LVGL 屏幕，四种游戏在屏幕内通过状态与动态控件切换。
  * 输入统一由 lvgl_indev 回调驱动：
@@ -182,6 +182,9 @@ void enter_game(game_view_t view)
         case VIEW_VOCAB:
             vocab_setup();
             break;
+        case VIEW_MAZE:
+            maze_setup();
+            break;
         default:
             break;
     }
@@ -213,6 +216,9 @@ void game_zone_handle_left(void)
         case VIEW_VOCAB:
             vocab_left();
             break;
+        case VIEW_MAZE:
+            maze_left();
+            break;
         default:
             break;
     }
@@ -233,6 +239,9 @@ void game_zone_handle_right(void)
             break;
         case VIEW_VOCAB:
             vocab_right();
+            break;
+        case VIEW_MAZE:
+            maze_right();
             break;
         default:
             break;
@@ -255,6 +264,9 @@ void game_zone_handle_center(void)
         case VIEW_VOCAB:
             vocab_center();
             break;
+        case VIEW_MAZE:
+            maze_center();
+            break;
         default:
             break;
     }
@@ -267,7 +279,7 @@ lv_obj_t *game_zone_get_screen(void)
 
 void game_zone_open(int game_index)
 {
-    if (game_index < 0 || game_index > 3)
+    if (game_index < 0 || game_index > 4)
     {
         game_index = 0;
     }
