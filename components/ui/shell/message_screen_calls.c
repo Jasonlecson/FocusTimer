@@ -61,7 +61,7 @@ void message_screen_show(void)
 	if (ui_screen_ensure(SCREEN_ID_MESSAGE) != NULL)
 	{
 		s_is_modal_active = true;
-		lv_screen_load_anim(objects.message, LV_SCREEN_LOAD_ANIM_FADE_ON, 120, 0, false);
+		lv_screen_load_anim(objects.message, LV_SCREEN_LOAD_ANIM_FADE_ON, 80, 0, false);
 	}
 }
 

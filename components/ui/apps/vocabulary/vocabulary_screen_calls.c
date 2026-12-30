@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cet6_vocabulary.h"
@@ -52,8 +53,8 @@ typedef struct
 
 /* ========== 模块静态数据 ========== */
 
-static nvs_storage_vocab_progress_t s_progress[CET6_WORD_COUNT]; /**< 学习进度数组 (~6 KB) */
-static bool s_progress_loaded = false;                            /**< 进度是否已加载 */
+static nvs_storage_vocab_progress_t *s_progress = NULL; /**< 进入背单词后再分配，约 6 KB */
+static bool s_progress_loaded = false;                  /**< 进度是否已加载 */
 static vocab_session_t s_session;                                 /**< 当前学习会话 */
 static uint16_t s_today = 0;                                      /**< 今天的天序号（自 2000-01-01 起，0=不可用） */
 
@@ -64,15 +65,26 @@ static uint64_t s_dirty_block_mask = 0;                          /**< 脏块位�
 
 static void vocab_mark_block_dirty(uint16_t word_index)
 {
-    if (word_index < CET6_WORD_COUNT)
+    if (s_progress != NULL && word_index < CET6_WORD_COUNT)
     {
         s_dirty_block_mask |= (1ULL << (word_index / VOCAB_BLOCK_SIZE));
     }
 }
 
+static void vocab_release_progress(void)
+{
+    if (s_progress != NULL)
+    {
+        free(s_progress);
+        s_progress = NULL;
+    }
+    s_progress_loaded = false;
+    s_dirty_block_mask = 0;
+}
+
 static void vocab_save_dirty_progress(void)
 {
-    if (!s_progress_loaded || s_dirty_block_mask == 0)
+    if (s_progress == NULL || !s_progress_loaded || s_dirty_block_mask == 0)
     {
         return;
     }
@@ -172,7 +184,7 @@ static uint8_t vocab_get_review_interval(uint8_t level)
  */
 static bool vocab_is_due_for_review(uint32_t index)
 {
-    if (index >= CET6_WORD_COUNT)
+    if (s_progress == NULL || index >= CET6_WORD_COUNT)
     {
         return false;
     }
@@ -213,6 +225,10 @@ static bool vocab_is_due_for_review(uint32_t index)
 static uint16_t vocab_collect_new_words(uint16_t *output, uint16_t max_count)
 {
     uint16_t count = 0;
+    if (s_progress == NULL)
+    {
+        return 0;
+    }
     for (uint32_t i = 0; i < CET6_WORD_COUNT && count < max_count; i++)
     {
         if (s_progress[i].level == 0)
@@ -443,11 +459,14 @@ static void vocab_update_ui(void)
     {
         char count_buf[32];
         uint16_t new_count = 0;
-        for (uint32_t i = 0; i < CET6_WORD_COUNT; i++)
+        if (s_progress != NULL)
         {
-            if (s_progress[i].level == 0)
+            for (uint32_t i = 0; i < CET6_WORD_COUNT; i++)
             {
-                new_count++;
+                if (s_progress[i].level == 0)
+                {
+                    new_count++;
+                }
             }
         }
         snprintf(count_buf, sizeof(count_buf), "新词:%u", new_count);
@@ -497,7 +516,20 @@ static void vocab_show_completion(void)
 
 esp_err_t vocabulary_init(void)
 {
-    memset(s_progress, 0, sizeof(s_progress));
+    if (s_progress == NULL)
+    {
+        s_progress = calloc(CET6_WORD_COUNT, sizeof(nvs_storage_vocab_progress_t));
+        if (s_progress == NULL)
+        {
+            ESP_LOGE(TAG, "alloc progress failed");
+            s_progress_loaded = false;
+            return ESP_ERR_NO_MEM;
+        }
+    }
+    else
+    {
+        memset(s_progress, 0, CET6_WORD_COUNT * sizeof(nvs_storage_vocab_progress_t));
+    }
 
     esp_err_t err = nvs_storage_load_vocab_progress(s_progress, CET6_WORD_COUNT);
     if (err == ESP_ERR_NVS_NOT_FOUND)
@@ -510,6 +542,7 @@ esp_err_t vocabulary_init(void)
     else if (err != ESP_OK)
     {
         ESP_LOGE(TAG, "load progress failed: %s", esp_err_to_name(err));
+        vocab_release_progress();
         return err;
     }
 
@@ -534,7 +567,11 @@ void vocabulary_screen_start_session(void)
 {
     if (!s_progress_loaded)
     {
-        vocabulary_init();
+        if (vocabulary_init() != ESP_OK)
+        {
+            vocab_show_completion();
+            return;
+        }
     }
 
     /* 更新今天的天序号，用于复习间隔判断 */
@@ -561,11 +598,12 @@ void vocabulary_screen_stop_session(void)
     }
 
     s_session.session_active = false;
+    vocab_release_progress();
 }
 
 void vocabulary_answer_known(void)
 {
-    if (!s_session.session_active || s_session.current >= s_session.count)
+    if (s_progress == NULL || !s_session.session_active || s_session.current >= s_session.count)
     {
         return;
     }
@@ -599,7 +637,7 @@ void vocabulary_answer_known(void)
 
 void vocabulary_answer_unknown(void)
 {
-    if (!s_session.session_active || s_session.current >= s_session.count)
+    if (s_progress == NULL || !s_session.session_active || s_session.current >= s_session.count)
     {
         return;
     }

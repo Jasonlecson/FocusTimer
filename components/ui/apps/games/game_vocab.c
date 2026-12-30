@@ -120,7 +120,7 @@ static void vocab_next_question(void)
     s_qz_answered = false;
     s_qz_answer_ticks = 0;
     s_qz_qnum++;
-    lv_label_set_text(s_qz_status_lbl, "左右键选择  中键确认");
+    lv_label_set_text(s_qz_status_lbl, "左右选择  中键确认  长按返回");
     vocab_update_hud();
     vocab_refresh_tiles();
 }
@@ -144,11 +144,17 @@ static void vocab_tick(lv_timer_t *t)
 
 void vocab_setup(void)
 {
-    s_qz_hud_lbl = make_label(s_stage_root, 0, 2, SCR_W, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "第 1 题  答对 0/0");
-    s_qz_word_lbl = make_label(s_stage_root, 0, 20, SCR_W, 43, &ui_font_roboto_condensed_3_40, COLOR_BLACK, "...");
+    s_qz_hud_lbl = make_label(s_stage_root, 6, 2, 250, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "第 1 题  答对 0/0");
+    lv_obj_set_style_text_align(s_qz_hud_lbl, LV_TEXT_ALIGN_LEFT, 0);
+    {
+        lv_obj_t *hint = make_label(s_stage_root, 250, 2, 128, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "长按返回");
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    make_hline(s_stage_root, 20);
+    s_qz_word_lbl = make_label(s_stage_root, 0, 22, SCR_W, 40, &ui_font_roboto_condensed_3_40, COLOR_BLACK, "...");
 
     const int xs[2] = {8, 196};
-    const int ys[2] = {68, 102};
+    const int ys[2] = {66, 100};
     for (int i = 0; i < QZ_OPT_COUNT; i++)
     {
         int col = i % 2;
@@ -166,7 +172,7 @@ void vocab_setup(void)
     }
 
     s_qz_status_lbl = make_label(s_stage_root, 0, 136, SCR_W, 24, &ui_font_siyuanheiti_16, COLOR_BLACK,
-                                 "左右键选择  中键确认");
+                                 "左右选择  中键确认  长按返回");
 
     s_qz_correct_slot = 0;
     s_qz_sel = 0;

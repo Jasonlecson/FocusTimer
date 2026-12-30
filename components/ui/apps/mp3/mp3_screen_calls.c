@@ -48,7 +48,7 @@ typedef enum {
 } mp3_cmd_t;
 
 typedef struct {
-	sdspi_file_list_t files;
+	sdspi_file_list_t *files;
 	bool playlist_loaded;
 	int current_index;
 
@@ -260,7 +260,7 @@ static bool s_take_ui_snapshot(mp3_ui_snapshot_t *snapshot)
 	dirty = s_ui_dirty;
 	s_ui_dirty = false;
 	snapshot->playlist_loaded = s_state.playlist_loaded;
-	snapshot->file_count = s_state.files.count;
+	snapshot->file_count = (s_state.files != NULL) ? s_state.files->count : 0;
 	snapshot->current_index = s_state.current_index;
 	snapshot->paused = s_state.paused;
 	snapshot->playing = s_state.playing;
@@ -268,12 +268,12 @@ static bool s_take_ui_snapshot(mp3_ui_snapshot_t *snapshot)
 	snapshot->track_duration_ms = s_state.track_duration_ms;
 	snapshot->track_position_ms = s_state.track_position_ms;
 	snapshot->current_path[0] = '\0';
-	if (s_state.playlist_loaded && s_state.files.count > 0 &&
-		s_state.current_index >= 0 && s_state.current_index < (int)s_state.files.count) {
+	if (s_state.playlist_loaded && s_state.files != NULL && s_state.files->count > 0 &&
+		s_state.current_index >= 0 && s_state.current_index < (int)s_state.files->count) {
 		(void)snprintf(snapshot->current_path,
 				   sizeof(snapshot->current_path),
 				   "%s",
-				   s_state.files.paths[s_state.current_index]);
+				   s_state.files->paths[s_state.current_index]);
 	}
 	portEXIT_CRITICAL(&s_mp3_lock);
 
@@ -394,12 +394,35 @@ static void s_set_amp_enabled(bool enable)
 	}
 }
 
+static void s_release_playlist(void)
+{
+	if (s_state.files != NULL) {
+		free(s_state.files);
+		s_state.files = NULL;
+	}
+	s_state.playlist_loaded = false;
+}
+
 static esp_err_t s_load_playlist(void)
 {
-	esp_err_t ret = sdspi_collect_wav_files(&sd_handle, &s_state.files);
+	if (s_state.files == NULL) {
+		s_state.files = calloc(1, sizeof(sdspi_file_list_t));
+		if (s_state.files == NULL) {
+			ESP_LOGE(TAG, "alloc playlist failed");
+			s_state.playlist_loaded = false;
+			s_state.current_index = 0;
+			s_state.playing = false;
+			s_state.paused = true;
+			s_state.track_duration_ms = 0;
+			s_state.track_position_ms = 0;
+			return ESP_ERR_NO_MEM;
+		}
+	}
+
+	esp_err_t ret = sdspi_collect_wav_files(&sd_handle, s_state.files);
 	if (ret != ESP_OK) {
 		s_state.playlist_loaded = false;
-		s_state.files.count = 0;
+		s_state.files->count = 0;
 		s_state.current_index = 0;
 		s_state.playing = false;
 		s_state.paused = true;
@@ -409,7 +432,7 @@ static esp_err_t s_load_playlist(void)
 	}
 
 	s_state.playlist_loaded = true;
-	if (s_state.current_index >= (int)s_state.files.count) {
+	if (s_state.current_index >= (int)s_state.files->count) {
 		s_state.current_index = 0;
 	}
 	return ESP_OK;
@@ -434,11 +457,11 @@ static void s_cleanup_track(FILE **pf, i2s_chan_handle_t *tx_chan)
 
 static esp_err_t s_open_current_track(FILE **pf, i2s_chan_handle_t *tx_chan, wav_info_t *wav)
 {
-	if (!s_state.playlist_loaded || s_state.files.count == 0) {
+	if (!s_state.playlist_loaded || s_state.files == NULL || s_state.files->count == 0) {
 		return ESP_ERR_NOT_FOUND;
 	}
 
-	const char *path = s_state.files.paths[s_state.current_index];
+	const char *path = s_state.files->paths[s_state.current_index];
 
 	if (!spi_shared_lock_take(portMAX_DELAY)) {
 		return ESP_ERR_TIMEOUT;
@@ -508,15 +531,15 @@ static esp_err_t s_open_current_track(FILE **pf, i2s_chan_handle_t *tx_chan, wav
 
 static void s_set_next_index(bool forward)
 {
-	if (!s_state.playlist_loaded || s_state.files.count == 0) {
+	if (!s_state.playlist_loaded || s_state.files == NULL || s_state.files->count == 0) {
 		s_state.current_index = 0;
 		return;
 	}
 
 	if (forward) {
-		s_state.current_index = (s_state.current_index + 1) % (int)s_state.files.count;
+		s_state.current_index = (s_state.current_index + 1) % (int)s_state.files->count;
 	} else {
-		s_state.current_index = (s_state.current_index - 1 + (int)s_state.files.count) % (int)s_state.files.count;
+		s_state.current_index = (s_state.current_index - 1 + (int)s_state.files->count) % (int)s_state.files->count;
 	}
 }
 
@@ -532,6 +555,9 @@ static void mp3_screen_update_task(void *arg)
 
 	if (buffer == NULL) {
 		ESP_LOGE(TAG, "No memory for MP3 buffer");
+		portENTER_CRITICAL(&s_mp3_lock);
+		s_mp3_task_handle = NULL;
+		portEXIT_CRITICAL(&s_mp3_lock);
 		vTaskDelete(NULL);
 		return;
 	}
@@ -589,7 +615,7 @@ static void mp3_screen_update_task(void *arg)
 
 		{
 			bool no_playlist;
-			no_playlist = (!s_state.playlist_loaded || s_state.files.count == 0);
+			no_playlist = (!s_state.playlist_loaded || s_state.files == NULL || s_state.files->count == 0);
 			if (no_playlist) {
 				s_state.playing = false;
 				s_state.paused = true;
@@ -706,6 +732,7 @@ static void mp3_screen_update_task(void *arg)
 
 	s_cleanup_track(&f, &tx_chan);
 	free(buffer);
+	s_release_playlist();
 	s_set_amp_enabled(false);
 	s_state.playing = false;
 	s_mark_ui_dirty();

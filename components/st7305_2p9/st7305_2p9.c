@@ -47,6 +47,7 @@ typedef struct
     bool swap_axes;
     bool mirror_x;
     bool mirror_y;
+    uint8_t madctl_val;
     st7305_power_mode_t power_mode;
 } st7305_panel_t;
 
@@ -83,6 +84,7 @@ esp_err_t esp_lcd_new_panel_st7305(const esp_lcd_panel_io_handle_t io, const esp
     st7305->bits_per_pixel = panel_dev_config->bits_per_pixel;
     st7305->reset_gpio_num = panel_dev_config->reset_gpio_num;
     st7305->reset_level = panel_dev_config->flags.reset_active_high;
+    st7305->madctl_val = 0x48;
     st7305->base.del = panel_st7305_del;
     st7305->base.reset = panel_st7305_reset;
     st7305->base.init = panel_st7305_init;
@@ -204,7 +206,8 @@ static esp_err_t panel_st7305_init(esp_lcd_panel_t *panel)
     esp_lcd_panel_io_tx_param(io, 0xC9, (uint8_t[]){0x00}, 1);
 
     // Memory Data Access Control
-    esp_lcd_panel_io_tx_param(io, LCD_ST7305_CMD_MADCTL, (uint8_t[]){0x48}, 1); // Memory Data Access Control: MX=1 ; DO=1
+    st7305->madctl_val = 0x48;
+    esp_lcd_panel_io_tx_param(io, LCD_ST7305_CMD_MADCTL, &st7305->madctl_val, 1); // MX=1 ; DO=1
 
     // Data Format Select
     esp_lcd_panel_io_tx_param(io, LCD_ST7305_CMD_DTFORM, (uint8_t[]){0x11}, 1); // 10:4write for 24bit ; 11: 3write for 24bit
@@ -263,8 +266,18 @@ static esp_err_t panel_st7305_draw_bitmap(esp_lcd_panel_t *panel, int x_start, i
     // CASET 每个地址包含 3 个字节 (24bit)，对应 12 个像素宽。起始地址为 0x17 (23)
     // RASET 每个地址包含 2 个像素高，对应 1 行写入。起始地址为 0x00
     // 因此这里应当要求 x_start 能被 12 整除，y_start 能被 2 整除。
-    int col_start = (x_start / 12) + 0x17;
-    int col_end = ((x_end - 1) / 12) + 0x17;
+    // MADCTL MX=1 时列地址窗口镜像，但窗口内仍按升序填充，所以局部刷新要从列范围远端寻址。
+    const int col_base = 0x17;
+    const int col_last = 0x24;
+    int col_start = (x_start / 12) + col_base;
+    int col_end = ((x_end - 1) / 12) + col_base;
+    if ((st7305->madctl_val & 0x40) != 0)
+    {
+        int mirrored_start = col_base + col_last - col_end;
+        int mirrored_end = col_base + col_last - col_start;
+        col_start = mirrored_start;
+        col_end = mirrored_end;
+    }
     int row_start = y_start / 2;
     int row_end = (y_end - 1) / 2;
 
@@ -311,6 +324,7 @@ static esp_err_t panel_st7305_mirror(esp_lcd_panel_t *panel, bool mirror_x, bool
         madctl_val |= 0x20;
     }
 
+    st7305->madctl_val = madctl_val;
     esp_lcd_panel_io_tx_param(io, LCD_ST7305_CMD_MADCTL, &madctl_val, 1);
     return ESP_OK;
 }

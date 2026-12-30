@@ -13,11 +13,11 @@
 #define MEM_ROWS 3
 #define MEM_COUNT (MEM_COLS * MEM_ROWS)
 #define MEM_CARD_W 80
-#define MEM_CARD_H 42
+#define MEM_CARD_H 36
 #define MEM_X0 20
 #define MEM_Y0 24
 #define MEM_STEP_X 88
-#define MEM_STEP_Y 48
+#define MEM_STEP_Y 40
 #define MEM_MISMATCH_TICKS 18
 
 static lv_obj_t *s_mem_card[MEM_COUNT];
@@ -181,9 +181,17 @@ void memory_setup(void)
     lv_obj_set_style_bg_opa(s_mem_cursor, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_color(s_mem_cursor, lv_color_hex(COLOR_BLACK), 0);
     lv_obj_set_style_border_width(s_mem_cursor, 3, 0);
+    lv_obj_set_style_radius(s_mem_cursor, 6, 0);
 
-    s_mem_hud = make_label(s_stage_root, 6, 2, 372, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "步数: 0  配对: 0/6");
+    make_hline(s_stage_root, 20);
+    s_mem_hud = make_label(s_stage_root, 6, 2, 250, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "步数: 0  配对: 0/6");
     lv_obj_set_style_text_align(s_mem_hud, LV_TEXT_ALIGN_LEFT, 0);
+    {
+        lv_obj_t *hint = make_label(s_stage_root, 250, 2, 128, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "长按返回");
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    make_label(s_stage_root, 0, 148, SCR_W, 18, &ui_font_siyuanheiti_16, COLOR_BLACK,
+               "左右选牌  中键翻开");
 
     s_mem_cur = 0;
     s_mem_first = -1;

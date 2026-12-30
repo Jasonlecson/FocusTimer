@@ -48,7 +48,7 @@ void action_goto_submain_btn(lv_event_t *e)
         {
             return;
         }
-        ui_nav_to(SCREEN_ID_SUB_MAIN, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
+        ui_nav_to(SCREEN_ID_SUB_MAIN, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 80, false);
     }
 }
 
@@ -65,7 +65,7 @@ void action_back_to_main_btn(lv_event_t *e)
         /* 应用内返回键：关闭当前 APP 回二级菜单；二级菜单自己的返回键才回时钟主界面 */
         if (lv_event_get_target(e) == objects.submain_back_to_main_btn)
         {
-            ui_nav_to(SCREEN_ID_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, true);
+            ui_nav_to(SCREEN_ID_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 80, true);
         }
         else if (ui_app_is_open())
         {
@@ -73,7 +73,7 @@ void action_back_to_main_btn(lv_event_t *e)
         }
         else
         {
-            ui_nav_to(SCREEN_ID_SUB_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, true);
+            ui_nav_to(SCREEN_ID_SUB_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 80, true);
         }
     }
 }

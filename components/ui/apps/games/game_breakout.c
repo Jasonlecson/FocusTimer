@@ -37,7 +37,7 @@ static lv_obj_t *s_br_brick[BR_ROWS][BR_COLS];
 static lv_obj_t *s_br_paddle;
 static lv_obj_t *s_br_ball;
 static lv_obj_t *s_br_score_lbl;
-static lv_obj_t *s_br_msg_lbl;
+static game_msg_t s_br_msg;
 static int s_br_paddle_x;
 static int s_br_ball_x;
 static int s_br_ball_y;
@@ -69,7 +69,7 @@ static void br_update_score(void)
 
 static void br_set_msg(const char *msg)
 {
-    lv_label_set_text(s_br_msg_lbl, msg);
+    game_msg_set(&s_br_msg, msg);
 }
 
 static void br_set_paddle_x(int x)
@@ -177,6 +177,12 @@ static void breakout_tick(lv_timer_t *t)
 
 void breakout_setup(void)
 {
+    {
+        lv_obj_t *title = make_label(s_stage_root, 6, 2, 80, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "打砖块");
+        lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_LEFT, 0);
+    }
+    make_hline(s_stage_root, 20);
+
     for (int r = 0; r < BR_ROWS; r++)
     {
         for (int c = 0; c < BR_COLS; c++)
@@ -199,10 +205,10 @@ void breakout_setup(void)
     s_br_dx = BR_BALL_SPEED;
     s_br_dy = -BR_BALL_SPEED;
 
-    s_br_score_lbl = make_label(s_stage_root, 6, 2, 220, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "分数: 0");
-    lv_obj_set_style_text_align(s_br_score_lbl, LV_TEXT_ALIGN_LEFT, 0);
-    s_br_msg_lbl = make_label(s_stage_root, 0, 78, SCR_W, 26, &ui_font_siyuanheiti_20, COLOR_BLACK,
-                              "左右键移动  中键发球  长按返回");
+    s_br_score_lbl = make_label(s_stage_root, 200, 2, 178, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "分数: 0");
+    lv_obj_set_style_text_align(s_br_score_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+    make_msg_card(s_stage_root, &s_br_msg, 78);
+    br_set_msg("左右移动  中键发球  长按返回");
 
     s_timer = lv_timer_create(breakout_tick, 33, NULL);
 }

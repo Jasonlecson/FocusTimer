@@ -9,7 +9,7 @@
 
 void loadScreen(enum ScreensEnum screenId)
 {
-    ui_nav_to(screenId, LV_SCREEN_LOAD_ANIM_FADE_IN, 150, false);
+    ui_nav_to(screenId, LV_SCREEN_LOAD_ANIM_FADE_IN, 80, false);
 }
 
 void ui_init(void)

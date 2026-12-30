@@ -1,9 +1,11 @@
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 #include <sys/lock.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "st7305_2p9.h"
@@ -20,8 +22,199 @@
 _lock_t lvgl_api_lock;
 lv_display_t *lvgl_display = NULL;
 static uint8_t panel_buffer[LCD_H_RES * LCD_V_RES / 8];
+static uint8_t *s_lcd_dma_buf = NULL;
 static SemaphoreHandle_t s_lcd_flush_done_sem = NULL;
 static volatile lv_disp_rotation_t display_rotation = LV_DISPLAY_ROTATION_90;
+static TaskHandle_t s_lvgl_task = NULL;
+static bool s_flush_union_valid = false;
+static int s_flush_x1 = 0;
+static int s_flush_y1 = 0;
+static int s_flush_x2 = 0;
+static int s_flush_y2 = 0;
+
+#define LVGL_TASK_PRIO_NORMAL 2
+#define LVGL_TASK_PRIO_GAME 6
+
+#define LCD_PANEL_ROW_BYTES (LCD_H_RES / 4)
+#define LCD_X_ALIGN 12
+#define LCD_Y_ALIGN 2
+
+static int lcd_align_down(int value, int align)
+{
+    return (value / align) * align;
+}
+
+static int lcd_align_up(int value, int align)
+{
+    return ((value + align - 1) / align) * align;
+}
+
+static void lcd_map_logical_area(const lv_area_t *area,
+                                 int *phys_x1, int *phys_y1,
+                                 int *phys_x2, int *phys_y2)
+{
+    switch (display_rotation)
+    {
+        case LV_DISPLAY_ROTATION_90:
+            *phys_x1 = LCD_H_RES - 1 - area->y2;
+            *phys_x2 = LCD_H_RES - 1 - area->y1;
+            *phys_y1 = area->x1;
+            *phys_y2 = area->x2;
+            break;
+        case LV_DISPLAY_ROTATION_270:
+            *phys_x1 = area->y1;
+            *phys_x2 = area->y2;
+            *phys_y1 = LCD_V_RES - 1 - area->x2;
+            *phys_y2 = LCD_V_RES - 1 - area->x1;
+            break;
+        case LV_DISPLAY_ROTATION_180:
+            *phys_x1 = LCD_H_RES - 1 - area->x2;
+            *phys_x2 = LCD_H_RES - 1 - area->x1;
+            *phys_y1 = LCD_V_RES - 1 - area->y2;
+            *phys_y2 = LCD_V_RES - 1 - area->y1;
+            break;
+        case LV_DISPLAY_ROTATION_0:
+        default:
+            *phys_x1 = area->x1;
+            *phys_x2 = area->x2;
+            *phys_y1 = area->y1;
+            *phys_y2 = area->y2;
+            break;
+    }
+}
+
+static void lcd_copy_window(int x_start, int y_start, int x_end, int y_end, uint8_t *dst)
+{
+    const int win_row_bytes = (x_end - x_start) / 4;
+    int dst_row = 0;
+
+    for (int y = y_start; y < y_end; y += 2)
+    {
+        const uint8_t *src = &panel_buffer[(y / 2) * LCD_PANEL_ROW_BYTES + (x_start / 4)];
+        memcpy(dst + dst_row * win_row_bytes, src, (size_t)win_row_bytes);
+        dst_row++;
+    }
+}
+
+static void lcd_pack_area_90(const lv_area_t *area, int log_width, int log_height,
+                             uint32_t stride, const uint8_t *bitmap)
+{
+    const int panel_row_bytes = LCD_H_RES / 4;
+    for (int log_y = 0; log_y < log_height; log_y++)
+    {
+        const int phys_x = LCD_H_RES - 1 - (area->y1 + log_y);
+        const int real_x = phys_x >> 2;
+        const uint8_t bit_hi = (uint8_t)(1u << (7 - ((phys_x & 3) * 2)));
+        const uint8_t bit_lo = (uint8_t)(bit_hi >> 1);
+        const uint8_t *src_row = bitmap + log_y * stride;
+        int x = area->x1;
+        int lx = 0;
+
+        if (x & 1)
+        {
+            uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
+            uint8_t bit = (src_row[0] & 0x80u) ? bit_lo : 0;
+            *dst = (uint8_t)((*dst & ~bit_lo) | bit);
+            x++;
+            lx++;
+        }
+        for (; lx + 1 < log_width; lx += 2, x += 2)
+        {
+            uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
+            uint8_t hi = (src_row[lx >> 3] & (uint8_t)(0x80u >> (lx & 7))) ? bit_hi : 0;
+            int lx1 = lx + 1;
+            uint8_t lo = (src_row[lx1 >> 3] & (uint8_t)(0x80u >> (lx1 & 7))) ? bit_lo : 0;
+            *dst = (uint8_t)((*dst & ~(uint8_t)(bit_hi | bit_lo)) | hi | lo);
+        }
+        if (lx < log_width)
+        {
+            uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
+            uint8_t bit = (src_row[lx >> 3] & (uint8_t)(0x80u >> (lx & 7))) ? bit_hi : 0;
+            *dst = (uint8_t)((*dst & ~bit_hi) | bit);
+        }
+    }
+}
+
+static void lcd_pack_area_270(const lv_area_t *area, int log_width, int log_height,
+                              uint32_t stride, const uint8_t *bitmap)
+{
+    const int panel_row_bytes = LCD_H_RES / 4;
+    for (int log_y = 0; log_y < log_height; log_y++)
+    {
+        const int phys_x = area->y1 + log_y;
+        const int real_x = phys_x >> 2;
+        const uint8_t bit_hi = (uint8_t)(1u << (7 - ((phys_x & 3) * 2)));
+        const uint8_t bit_lo = (uint8_t)(bit_hi >> 1);
+        const uint8_t *src_row = bitmap + log_y * stride;
+        int phys_y = LCD_V_RES - 1 - area->x1;
+        int lx = 0;
+
+        if (phys_y & 1)
+        {
+            uint8_t *dst = &panel_buffer[(phys_y >> 1) * panel_row_bytes + real_x];
+            uint8_t bit = (src_row[0] & 0x80u) ? bit_lo : 0;
+            *dst = (uint8_t)((*dst & ~bit_lo) | bit);
+            phys_y--;
+            lx++;
+        }
+        for (; lx + 1 < log_width; lx += 2, phys_y -= 2)
+        {
+            uint8_t *dst = &panel_buffer[(phys_y >> 1) * panel_row_bytes + real_x];
+            uint8_t hi = (src_row[lx >> 3] & (uint8_t)(0x80u >> (lx & 7))) ? bit_hi : 0;
+            int lx1 = lx + 1;
+            uint8_t lo = (src_row[lx1 >> 3] & (uint8_t)(0x80u >> (lx1 & 7))) ? bit_lo : 0;
+            *dst = (uint8_t)((*dst & ~(uint8_t)(bit_hi | bit_lo)) | hi | lo);
+        }
+        if (lx < log_width)
+        {
+            uint8_t *dst = &panel_buffer[(phys_y >> 1) * panel_row_bytes + real_x];
+            uint8_t bit = (src_row[lx >> 3] & (uint8_t)(0x80u >> (lx & 7))) ? bit_hi : 0;
+            *dst = (uint8_t)((*dst & ~bit_hi) | bit);
+        }
+    }
+}
+
+static void lcd_union_flush_area(int phys_x1, int phys_y1, int phys_x2, int phys_y2)
+{
+    if (!s_flush_union_valid)
+    {
+        s_flush_x1 = phys_x1;
+        s_flush_y1 = phys_y1;
+        s_flush_x2 = phys_x2;
+        s_flush_y2 = phys_y2;
+        s_flush_union_valid = true;
+        return;
+    }
+
+    if (phys_x1 < s_flush_x1)
+    {
+        s_flush_x1 = phys_x1;
+    }
+    if (phys_y1 < s_flush_y1)
+    {
+        s_flush_y1 = phys_y1;
+    }
+    if (phys_x2 > s_flush_x2)
+    {
+        s_flush_x2 = phys_x2;
+    }
+    if (phys_y2 > s_flush_y2)
+    {
+        s_flush_y2 = phys_y2;
+    }
+}
+
+static void lcd_wait_flush_done(void)
+{
+    if (s_lcd_flush_done_sem == NULL)
+    {
+        return;
+    }
+    if (xSemaphoreTake(s_lcd_flush_done_sem, pdMS_TO_TICKS(200)) != pdTRUE)
+    {
+        ESP_LOGW(TAG, "LCD flush timeout");
+    }
+}
 
 lv_disp_rotation_t lvgl_user_get_rotation(void)
 {
@@ -50,6 +243,15 @@ void lvgl_user_set_rotation(lv_disp_rotation_t rotation)
     _lock_release(&lvgl_api_lock);
 }
 
+void lvgl_user_set_game_mode(bool enable)
+{
+    if (s_lvgl_task == NULL)
+    {
+        return;
+    }
+    vTaskPrioritySet(s_lvgl_task, enable ? LVGL_TASK_PRIO_GAME : LVGL_TASK_PRIO_NORMAL);
+}
+
 static bool notify_lvgl_flush_ready(esp_lcd_panel_io_handle_t io_panel, esp_lcd_panel_io_event_data_t *edata, void *user_ctx)
 {
     BaseType_t high_task_wakeup = pdFALSE;
@@ -68,48 +270,16 @@ static void lvgl_flush_cb_partial(lv_display_t *disp, const lv_area_t *area, uin
     lv_draw_buf_t *draw_buf = lv_display_get_buf_active(disp);
     uint32_t stride = (draw_buf) ? draw_buf->header.stride : ((log_width + 7) / 8);
     uint8_t *bitmap = px_map + LVGL_PALETTE_SIZE;
+    const bool area_in_bounds = (area->x1 >= 0 && area->x2 < LCD_V_RES &&
+                                 area->y1 >= 0 && area->y2 < LCD_H_RES);
 
-    // 将 LVGL 计算出的局部差异直接覆盖到位映射全局缓存 (Shadow Buffer)
-    if (display_rotation == LV_DISPLAY_ROTATION_90 &&
-        area->x1 >= 0 && area->x2 < LCD_V_RES &&
-        area->y1 >= 0 && area->y2 < LCD_H_RES)
+    if (display_rotation == LV_DISPLAY_ROTATION_90 && area_in_bounds)
     {
-        /* 90° 旋转专用快速路径：去掉内层循环的分支/除法/取模 */
-        const int panel_row_bytes = LCD_H_RES / 4;
-        for (int log_y = 0; log_y < log_height; log_y++)
-        {
-            const int phys_x = LCD_H_RES - 1 - (area->y1 + log_y);
-            const int real_x = phys_x >> 2;
-            const uint8_t bit_hi = (uint8_t)(1u << (7 - ((phys_x & 3) * 2)));
-            const uint8_t bit_lo = (uint8_t)(bit_hi >> 1);
-            const uint8_t *src_row = bitmap + log_y * stride;
-            int x = area->x1;
-            int lx = 0;
-
-            if (x & 1)
-            {
-                /* 起始列为奇数时先单独处理，保证后续成对写入落在同一字节 */
-                uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
-                uint8_t bit = (src_row[0] & 0x80u) ? bit_lo : 0;
-                *dst = (uint8_t)((*dst & ~bit_lo) | bit);
-                x++;
-                lx++;
-            }
-            for (; lx + 1 < log_width; lx += 2, x += 2)
-            {
-                uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
-                uint8_t hi = (src_row[lx >> 3] & (uint8_t)(0x80u >> (lx & 7))) ? bit_hi : 0;
-                int lx1 = lx + 1;
-                uint8_t lo = (src_row[lx1 >> 3] & (uint8_t)(0x80u >> (lx1 & 7))) ? bit_lo : 0;
-                *dst = (uint8_t)((*dst & ~(uint8_t)(bit_hi | bit_lo)) | hi | lo);
-            }
-            if (lx < log_width)
-            {
-                uint8_t *dst = &panel_buffer[(x >> 1) * panel_row_bytes + real_x];
-                uint8_t bit = (src_row[lx >> 3] & (uint8_t)(0x80u >> (lx & 7))) ? bit_hi : 0;
-                *dst = (uint8_t)((*dst & ~bit_hi) | bit);
-            }
-        }
+        lcd_pack_area_90(area, log_width, log_height, stride, bitmap);
+    }
+    else if (display_rotation == LV_DISPLAY_ROTATION_270 && area_in_bounds)
+    {
+        lcd_pack_area_270(area, log_width, log_height, stride, bitmap);
     }
     else
     {
@@ -160,8 +330,67 @@ static void lvgl_flush_cb_partial(lv_display_t *disp, const lv_area_t *area, uin
         }
     }
 
-    // 这里如果用原 draw_bitmap 局部坐标+动态分配内存，很容易因为 DMA 未结束而 free() 导致全屏崩坏或者 st7305 驱动自身的底层未对准 /12 等 bug
-    // 所以配合 LVGL_PARTIAL，底层向屏幕 DMA 传输只发全屏是最完美且没有视觉耗时的方式。
+    int phys_x1 = 0;
+    int phys_y1 = 0;
+    int phys_x2 = LCD_H_RES - 1;
+    int phys_y2 = LCD_V_RES - 1;
+    lcd_map_logical_area(area, &phys_x1, &phys_y1, &phys_x2, &phys_y2);
+
+    if (phys_x1 < 0)
+    {
+        phys_x1 = 0;
+    }
+    if (phys_y1 < 0)
+    {
+        phys_y1 = 0;
+    }
+    if (phys_x2 >= LCD_H_RES)
+    {
+        phys_x2 = LCD_H_RES - 1;
+    }
+    if (phys_y2 >= LCD_V_RES)
+    {
+        phys_y2 = LCD_V_RES - 1;
+    }
+
+    lcd_union_flush_area(phys_x1, phys_y1, phys_x2, phys_y2);
+
+    if (!lv_display_flush_is_last(disp))
+    {
+        lv_display_flush_ready(disp);
+        return;
+    }
+
+    int x_start = lcd_align_down(s_flush_x1, LCD_X_ALIGN);
+    int y_start = lcd_align_down(s_flush_y1, LCD_Y_ALIGN);
+    int x_end = lcd_align_up(s_flush_x2 + 1, LCD_X_ALIGN);
+    int y_end = lcd_align_up(s_flush_y2 + 1, LCD_Y_ALIGN);
+    s_flush_union_valid = false;
+    if (x_end > LCD_H_RES)
+    {
+        x_end = LCD_H_RES;
+    }
+    if (y_end > LCD_V_RES)
+    {
+        y_end = LCD_V_RES;
+    }
+
+    const bool full_frame = (x_start == 0 && y_start == 0 && x_end == LCD_H_RES && y_end == LCD_V_RES);
+    const uint8_t *tx_buf = panel_buffer;
+    if (!full_frame && s_lcd_dma_buf != NULL)
+    {
+        lcd_copy_window(x_start, y_start, x_end, y_end, s_lcd_dma_buf);
+        tx_buf = s_lcd_dma_buf;
+    }
+    else
+    {
+        x_start = 0;
+        y_start = 0;
+        x_end = LCD_H_RES;
+        y_end = LCD_V_RES;
+        tx_buf = panel_buffer;
+    }
+
     if (!spi_shared_lock_take(portMAX_DELAY))
     {
         ESP_LOGE(TAG, "Failed to take shared SPI lock");
@@ -174,16 +403,8 @@ static void lvgl_flush_cb_partial(lv_display_t *disp, const lv_area_t *area, uin
         (void)xSemaphoreTake(s_lcd_flush_done_sem, 0);
     }
 
-    esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, LCD_H_RES, LCD_V_RES, panel_buffer);
-
-    if (s_lcd_flush_done_sem != NULL)
-    {
-        if (xSemaphoreTake(s_lcd_flush_done_sem, pdMS_TO_TICKS(200)) != pdTRUE)
-        {
-            ESP_LOGW(TAG, "LCD flush timeout");
-        }
-    }
-
+    esp_lcd_panel_draw_bitmap(panel_handle, x_start, y_start, x_end, y_end, tx_buf);
+    lcd_wait_flush_done();
     spi_shared_lock_give();
     lv_display_flush_ready(disp);
 }
@@ -217,6 +438,14 @@ static void lvgl_user_init_common(esp_lcd_panel_handle_t panel_handle,
 {
     // 初始化 panel_buffer 为白色，避免启动时显示黑屏
     memset(panel_buffer, 0xFF, sizeof(panel_buffer));
+    if (s_lcd_dma_buf == NULL)
+    {
+        s_lcd_dma_buf = heap_caps_malloc(sizeof(panel_buffer), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (s_lcd_dma_buf == NULL)
+        {
+            ESP_LOGW(TAG, "LCD DMA window buffer alloc failed, fallback to full-frame flush");
+        }
+    }
 
     if (s_lcd_flush_done_sem == NULL)
     {
@@ -301,9 +530,10 @@ static void lvgl_user_init_common(esp_lcd_panel_handle_t panel_handle,
         ESP_ERROR_CHECK(esp_timer_start_periodic(lvgl_tick_timer, LVGL_TICK_PERIOD_MS * 1000));
 
         ESP_LOGI(TAG, "Create LVGL task");
-        if (xTaskCreate(lvgl_port_task, "LVGL", 8 * 1024, NULL, 2, NULL) != pdPASS)
+        if (xTaskCreate(lvgl_port_task, "LVGL", 8 * 1024, NULL, LVGL_TASK_PRIO_NORMAL, &s_lvgl_task) != pdPASS)
         {
             ESP_LOGE(TAG, "Failed to create LVGL task");
+            s_lvgl_task = NULL;
         }
     }
 }

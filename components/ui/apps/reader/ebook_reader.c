@@ -39,7 +39,7 @@ static const char *TAG = "ebook";
 #define CONTENT_Y 21
 #define CONTENT_W (SCR_W - 2 * CONTENT_X)
 #define PAGE_BUF_SIZE 1024
-#define IO_BUF_SIZE 512
+#define IO_BUF_SIZE 2048
 
 #define EBOOK_MAX_BOOKS 16
 #define EBOOK_NAME_LEN 64
@@ -161,7 +161,12 @@ static void ensure_screen(void)
 
     /* 阅读页 */
     s_read_root = make_root(s_screen);
-    s_header_label = make_label(s_read_root, 0, 0, SCR_W, 21, "");
+    s_header_label = make_label(s_read_root, 8, 0, 250, 21, "");
+    lv_obj_set_style_text_align(s_header_label, LV_TEXT_ALIGN_LEFT, 0);
+    {
+        lv_obj_t *hint = make_label(s_read_root, 250, 0, 126, 21, "长按退出");
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_RIGHT, 0);
+    }
     s_content_label = make_label(s_read_root, CONTENT_X, CONTENT_Y, CONTENT_W, SCR_H - CONTENT_Y, "");
     lv_obj_set_style_text_align(s_content_label, LV_TEXT_ALIGN_LEFT, 0);
     lv_label_set_long_mode(s_content_label, LV_LABEL_LONG_CLIP);
@@ -369,19 +374,30 @@ static bool ensure_page_cap(uint32_t need)
     return true;
 }
 
-static void io_seek(uint32_t offset)
+static bool io_seek(uint32_t offset)
 {
+    if (!spi_shared_lock_take(portMAX_DELAY))
+    {
+        return false;
+    }
     fseek(s_file, (long)offset, SEEK_SET);
+    spi_shared_lock_give();
     s_io_len = 0;
     s_io_pos = 0;
     s_io_next_off = offset;
+    return true;
 }
 
 static int io_getc(void)
 {
     if (s_io_pos >= s_io_len)
     {
+        if (!spi_shared_lock_take(portMAX_DELAY))
+        {
+            return -1;
+        }
         s_io_len = fread(s_io_buf, 1, IO_BUF_SIZE, s_file);
+        spi_shared_lock_give();
         s_io_pos = 0;
         if (s_io_len == 0)
         {
@@ -509,12 +525,10 @@ static bool reader_build_page(uint32_t start_offset)
         return false;
     }
 
-    if (!spi_shared_lock_take(portMAX_DELAY))
+    if (!io_seek(start_offset))
     {
         return false;
     }
-
-    io_seek(start_offset);
 
     int line = 0;
     int col_w = 0;
@@ -598,8 +612,6 @@ static bool reader_build_page(uint32_t start_offset)
         col_w += (int)w;
         next_off = s_io_next_off;
     }
-
-    spi_shared_lock_give();
 
     s_page_buf[len] = '\0';
     if (next_off >= s_file_size)

@@ -45,6 +45,9 @@ void ui_app_close(void);
 
 bool ui_app_is_open(void);
 
+/** 给按钮设置统一圆角，覆盖默认/焦点/按下三种状态。 */
+void ui_app_round_btn(lv_obj_t *btn, int radius);
+
 #ifdef __cplusplus
 }
 #endif

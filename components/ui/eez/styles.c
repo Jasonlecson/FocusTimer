@@ -11,11 +11,14 @@
 
 void init_style_btn_style_MAIN_DEFAULT(lv_style_t *style) {
     lv_style_set_bg_color(style, lv_color_hex(0xffffffff));
+    lv_style_set_bg_opa(style, LV_OPA_COVER);
     lv_style_set_shadow_width(style, 0);
+    lv_style_set_outline_width(style, 0);
     lv_style_set_border_side(style, LV_BORDER_SIDE_FULL);
     lv_style_set_border_color(style, lv_color_hex(0xff000000));
     lv_style_set_text_color(style, lv_color_hex(0xff000000));
     lv_style_set_border_width(style, 2);
+    lv_style_set_radius(style, 6);
 };
 
 lv_style_t *get_style_btn_style_MAIN_DEFAULT() {
@@ -30,10 +33,13 @@ lv_style_t *get_style_btn_style_MAIN_DEFAULT() {
 
 void init_style_btn_style_MAIN_FOCUSED(lv_style_t *style) {
     lv_style_set_bg_color(style, lv_color_hex(0xff000000));
-    lv_style_set_border_color(style, lv_color_hex(0xffffffff));
+    lv_style_set_bg_opa(style, LV_OPA_COVER);
+    lv_style_set_border_color(style, lv_color_hex(0xff000000));
     lv_style_set_border_width(style, 2);
     lv_style_set_text_color(style, lv_color_hex(0xffffffff));
     lv_style_set_shadow_width(style, 0);
+    lv_style_set_outline_width(style, 0);
+    lv_style_set_radius(style, 6);
 };
 
 lv_style_t *get_style_btn_style_MAIN_FOCUSED() {
@@ -48,9 +54,13 @@ lv_style_t *get_style_btn_style_MAIN_FOCUSED() {
 
 void init_style_btn_style_MAIN_PRESSED(lv_style_t *style) {
     lv_style_set_bg_color(style, lv_color_hex(0xff000000));
-    lv_style_set_border_width(style, 3);
+    lv_style_set_bg_opa(style, LV_OPA_COVER);
+    lv_style_set_border_width(style, 2);
     lv_style_set_text_color(style, lv_color_hex(0xffffffff));
     lv_style_set_border_color(style, lv_color_hex(0xff000000));
+    lv_style_set_shadow_width(style, 0);
+    lv_style_set_outline_width(style, 0);
+    lv_style_set_radius(style, 6);
 };
 
 lv_style_t *get_style_btn_style_MAIN_PRESSED() {
@@ -67,6 +77,8 @@ void add_style_btn_style(lv_obj_t *obj) {
     (void)obj;
     lv_obj_add_style(obj, get_style_btn_style_MAIN_DEFAULT(), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_add_style(obj, get_style_btn_style_MAIN_FOCUSED(), LV_PART_MAIN | LV_STATE_FOCUSED);
+    /* 键盘焦点只有 FOCUS_KEY 时也要反白，和手动恢复焦点保持一致 */
+    lv_obj_add_style(obj, get_style_btn_style_MAIN_FOCUSED(), LV_PART_MAIN | LV_STATE_FOCUS_KEY);
     lv_obj_add_style(obj, get_style_btn_style_MAIN_PRESSED(), LV_PART_MAIN | LV_STATE_PRESSED);
 };
 
@@ -74,6 +86,7 @@ void remove_style_btn_style(lv_obj_t *obj) {
     (void)obj;
     lv_obj_remove_style(obj, get_style_btn_style_MAIN_DEFAULT(), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_remove_style(obj, get_style_btn_style_MAIN_FOCUSED(), LV_PART_MAIN | LV_STATE_FOCUSED);
+    lv_obj_remove_style(obj, get_style_btn_style_MAIN_FOCUSED(), LV_PART_MAIN | LV_STATE_FOCUS_KEY);
     lv_obj_remove_style(obj, get_style_btn_style_MAIN_PRESSED(), LV_PART_MAIN | LV_STATE_PRESSED);
 };
 
@@ -373,7 +386,7 @@ void remove_style_progress_bar_style(lv_obj_t *obj) {
 
 void init_style_arc_INDICATOR_DEFAULT(lv_style_t *style) {
     lv_style_set_arc_color(style, lv_color_hex(0xff000000));
-    lv_style_set_arc_width(style, 4);
+    lv_style_set_arc_width(style, 6);
 };
 
 lv_style_t *get_style_arc_INDICATOR_DEFAULT() {
@@ -387,11 +400,8 @@ lv_style_t *get_style_arc_INDICATOR_DEFAULT() {
 };
 
 void init_style_arc_KNOB_DEFAULT(lv_style_t *style) {
-    lv_style_set_bg_color(style, lv_color_hex(0xff000000));
-    lv_style_set_pad_top(style, 2);
-    lv_style_set_pad_bottom(style, 2);
-    lv_style_set_pad_left(style, 2);
-    lv_style_set_pad_right(style, 2);
+    lv_style_set_bg_opa(style, 0);
+    lv_style_set_pad_all(style, 0);
 };
 
 lv_style_t *get_style_arc_KNOB_DEFAULT() {
@@ -405,7 +415,9 @@ lv_style_t *get_style_arc_KNOB_DEFAULT() {
 };
 
 void init_style_arc_MAIN_DEFAULT(lv_style_t *style) {
-    lv_style_set_arc_opa(style, 0);
+    lv_style_set_arc_color(style, lv_color_hex(0xff000000));
+    lv_style_set_arc_width(style, 1);
+    lv_style_set_arc_opa(style, LV_OPA_COVER);
 };
 
 lv_style_t *get_style_arc_MAIN_DEFAULT() {

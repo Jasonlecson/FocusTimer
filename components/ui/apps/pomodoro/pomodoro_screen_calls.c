@@ -466,7 +466,15 @@ static void update_pomodoro_labels_locked(void)
     progress_percent = total_seconds > 0 ? (int32_t)((remaining_seconds * 100U) / total_seconds) : 0;
 
     (void)snprintf(time_text, sizeof(time_text), "%02d:%02d", remaining_seconds / 60, remaining_seconds % 60);
-    (void)snprintf(status_text, sizeof(status_text), "%s", pomodoro_state == POMODORO_STATE_FOCUS ? "专注中" : "休息中");
+    if (is_paused)
+    {
+        (void)snprintf(status_text, sizeof(status_text), "已暂停");
+    }
+    else
+    {
+        (void)snprintf(status_text, sizeof(status_text), "%s",
+                       pomodoro_state == POMODORO_STATE_FOCUS ? "专注中" : "休息中");
+    }
     (void)snprintf(focus_count_text, sizeof(focus_count_text), "%02d", focus_count);
     (void)snprintf(nap_count_text, sizeof(nap_count_text), "%02d", nap_count);
 

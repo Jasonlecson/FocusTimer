@@ -37,7 +37,7 @@ static lv_obj_t *s_fl_bird;
 static lv_obj_t *s_fl_pipe_top[FL_PIPE_N];
 static lv_obj_t *s_fl_pipe_bot[FL_PIPE_N];
 static lv_obj_t *s_fl_score_lbl;
-static lv_obj_t *s_fl_msg_lbl;
+static game_msg_t s_fl_msg;
 static int s_fl_bird_y;  /* 1/64 像素 */
 static int s_fl_vy;      /* 1/64 像素 / tick */
 static int s_fl_x[FL_PIPE_N];
@@ -139,12 +139,19 @@ static void flappy_tick(lv_timer_t *t)
         s_fl_state = FL_OVER;
         char buf[64];
         snprintf(buf, sizeof(buf), "结束! 分数: %d  中键重来", s_fl_score);
-        lv_label_set_text(s_fl_msg_lbl, buf);
+        game_msg_set(&s_fl_msg, buf);
     }
 }
 
 void flappy_setup(void)
 {
+    {
+        lv_obj_t *title = make_label(s_stage_root, 6, 2, 80, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "小鸟");
+        lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_LEFT, 0);
+        lv_obj_t *hint = make_label(s_stage_root, 250, 2, 128, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "长按返回");
+        lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    make_hline(s_stage_root, 20);
     make_rect(s_stage_root, 0, FL_GROUND_Y, SCR_W, 2);
 
     s_fl_score = 0;
@@ -165,10 +172,9 @@ void flappy_setup(void)
 
     s_fl_bird = make_rect(s_stage_root, FL_BIRD_X, s_fl_bird_y, FL_BIRD_W, FL_BIRD_H);
 
-    s_fl_score_lbl = make_label(s_stage_root, 0, 2, SCR_W, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "分数: 0");
-    s_fl_msg_lbl = make_label(s_stage_root, 0, 70, SCR_W, 26, &ui_font_siyuanheiti_20, COLOR_BLACK, "中键开始");
-    make_label(s_stage_root, 0, 150, SCR_W, 18, &ui_font_siyuanheiti_16, COLOR_BLACK,
-               "中键跳跃  长按返回");
+    s_fl_score_lbl = make_label(s_stage_root, 90, 2, 150, 18, &ui_font_siyuanheiti_16, COLOR_BLACK, "分数: 0");
+    make_msg_card(s_stage_root, &s_fl_msg, 70);
+    game_msg_set(&s_fl_msg, "中键开始 / 跳跃");
 
     s_timer = lv_timer_create(flappy_tick, FL_TICK_MS, NULL);
 }
@@ -187,7 +193,7 @@ void flappy_center(void)
     {
         s_fl_state = FL_PLAYING;
         s_fl_vy = FL_FLAP_VY_FP;
-        lv_label_set_text(s_fl_msg_lbl, "");
+        game_msg_set(&s_fl_msg, "");
     }
     else if (s_fl_state == FL_PLAYING)
     {

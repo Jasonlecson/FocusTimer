@@ -68,7 +68,7 @@ esp_err_t sdcard_init(sdspi_handle_t *handle)
     sd_cfg.pin_mosi = SPI_MOSI_PIN;
     sd_cfg.pin_clk = SPI_CLK_PIN;
     sd_cfg.pin_cs = SDCARD_CS_PIN;
-    sd_cfg.max_freq_khz = 10000;           // 10MHz
+    sd_cfg.max_freq_khz = 24000;           // 24MHz
     sd_cfg.enable_internal_pullups = true; // 启用MISO
 
     ret = sdspi_set_config(handle, &sd_cfg);
@@ -121,7 +121,7 @@ esp_err_t lcd_screen_init()
     esp_lcd_panel_io_spi_config_t io_config = {
         .dc_gpio_num = SCREEN_DC_PIN,
         .cs_gpio_num = SCREEN_CS_PIN,
-        .pclk_hz = 40000000,
+        .pclk_hz = 24000000,
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
         .spi_mode = 0,

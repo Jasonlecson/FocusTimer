@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_io.h"
 #include "lvgl.h"
@@ -11,3 +12,4 @@ void lvgl_user_init(esp_lcd_panel_handle_t panel_handle, esp_lcd_panel_io_handle
 void lvgl_user_init_oneshot(esp_lcd_panel_handle_t panel_handle, esp_lcd_panel_io_handle_t io_handle);
 void lvgl_user_set_rotation(lv_disp_rotation_t rotation);
 lv_disp_rotation_t lvgl_user_get_rotation(void);
+void lvgl_user_set_game_mode(bool enable);

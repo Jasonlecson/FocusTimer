@@ -19,6 +19,7 @@
 
 #include "esp_log.h"
 #include "lvgl.h"
+#include "lvgl_user.h"
 #include "screens.h"
 #include "styles.h"
 #include "game_zone_priv.h"
@@ -76,7 +77,7 @@ lv_obj_t *make_tile(lv_obj_t *parent, int x, int y, int w, int h)
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(o, lv_color_hex(COLOR_BLACK), 0);
     lv_obj_set_style_border_width(o, 2, 0);
-    lv_obj_set_style_radius(o, 0, 0);
+    lv_obj_set_style_radius(o, 4, 0);
     lv_obj_set_style_pad_all(o, 0, 0);
     return o;
 }
@@ -92,6 +93,33 @@ lv_obj_t *make_label(lv_obj_t *parent, int x, int y, int w, int h,
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(l, text);
     return l;
+}
+
+void make_hline(lv_obj_t *parent, int y)
+{
+    make_rect(parent, 0, y, SCR_W, 1);
+}
+
+void make_msg_card(lv_obj_t *parent, game_msg_t *msg, int y)
+{
+    msg->card = make_tile(parent, 42, y, 300, 36);
+    msg->label = make_label(msg->card, 4, 6, 292, 24, &ui_font_siyuanheiti_16, COLOR_BLACK, "");
+}
+
+void game_msg_set(game_msg_t *msg, const char *text)
+{
+    if (msg == NULL || msg->card == NULL || msg->label == NULL)
+    {
+        return;
+    }
+    if (text == NULL || text[0] == '\0')
+    {
+        lv_obj_add_flag(msg->card, LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(msg->label, "");
+        return;
+    }
+    lv_label_set_text(msg->label, text);
+    lv_obj_remove_flag(msg->card, LV_OBJ_FLAG_HIDDEN);
 }
 
 void set_tile_inverted(lv_obj_t *tile, lv_obj_t *label, bool inverted)
@@ -166,6 +194,7 @@ void game_zone_leave(void)
     {
         lv_obj_clean(s_stage_root);
     }
+    lvgl_user_set_game_mode(false);
 }
 
 void game_zone_handle_left(void)
@@ -246,6 +275,7 @@ void game_zone_open(int game_index)
     ensure_screen();
     stop_timer();
     lv_obj_clean(s_stage_root);
+    lvgl_user_set_game_mode(true);
     enter_game((game_view_t)game_index);
 }
 
