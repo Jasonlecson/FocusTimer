@@ -23,6 +23,7 @@ static const char *TAG = "main_screen_calls";
 static TaskHandle_t s_main_screen_update_task_handle = NULL;
 static esp_timer_handle_t s_main_screen_timer_handle = NULL;
 static bool s_auto_wakeup_refreshing = false;
+static volatile bool s_update_task_paused = true;
 
 static const char *const s_weekday_text[] = {
     "星期日",
@@ -185,10 +186,8 @@ esp_err_t main_screen_start_sensor_refresh(void)
 {
     STCC4_value_t queue_value = {0};
 
-    if (stcc4_task_handle == NULL)
-    {
-        stcc4_start_measurement_task();
-    }
+    /* 无条件调用：任务常驻，需清除挂起标志恢复测量 */
+    stcc4_start_measurement_task();
 
     if (stcc4_value_queue == NULL || stcc4_task_handle == NULL)
     {
@@ -254,6 +253,11 @@ static void main_screen_update_task(void *arg)
     {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
+        if (s_update_task_paused)
+        {
+            continue;
+        }
+
         (void)main_screen_refresh_once(MAIN_SCREEN_STCC4_WAIT_MS);
     }
 }
@@ -267,27 +271,26 @@ void main_screen_start_update_task(void)
         return;
     }
 
-    if (stcc4_task_handle == NULL)
-    {
-        stcc4_start_measurement_task();
-    }
+    s_update_task_paused = false;
 
-    if (s_main_screen_update_task_handle != NULL)
-    {
-        return;
-    }
+    /* 无条件调用：任务常驻，需清除挂起标志恢复测量 */
+    stcc4_start_measurement_task();
 
-    BaseType_t task_created = xTaskCreate(main_screen_update_task,
-                                          "main_screen_update",
-                                          3072,
-                                          NULL,
-                                          5,
-                                          &s_main_screen_update_task_handle);
-    if (task_created != pdPASS)
+    if (s_main_screen_update_task_handle == NULL)
     {
-        ESP_LOGE(TAG, "Failed to create main screen update task");
-        s_main_screen_update_task_handle = NULL;
-        return;
+        BaseType_t task_created = xTaskCreate(main_screen_update_task,
+                                              "main_screen_update",
+                                              3072,
+                                              NULL,
+                                              5,
+                                              &s_main_screen_update_task_handle);
+        if (task_created != pdPASS)
+        {
+            ESP_LOGE(TAG, "Failed to create main screen update task");
+            s_main_screen_update_task_handle = NULL;
+            s_update_task_paused = true;
+            return;
+        }
     }
 
     if (s_main_screen_timer_handle == NULL)
@@ -300,8 +303,7 @@ void main_screen_start_update_task(void)
         if (err != ESP_OK)
         {
             ESP_LOGE(TAG, "Failed to create main screen timer: %s", esp_err_to_name(err));
-            vTaskDelete(s_main_screen_update_task_handle);
-            s_main_screen_update_task_handle = NULL;
+            s_update_task_paused = true;
             return;
         }
     }
@@ -312,8 +314,7 @@ void main_screen_start_update_task(void)
         ESP_LOGE(TAG, "Failed to start main screen timer: %s", esp_err_to_name(err));
         esp_timer_delete(s_main_screen_timer_handle);
         s_main_screen_timer_handle = NULL;
-        vTaskDelete(s_main_screen_update_task_handle);
-        s_main_screen_update_task_handle = NULL;
+        s_update_task_paused = true;
         return;
     }
 
@@ -331,6 +332,8 @@ void main_screen_set_auto_wakeup_refreshing(bool refreshing)
 
 void main_screen_stop_update_task(void)
 {
+    s_update_task_paused = true;
+
     if (s_main_screen_timer_handle != NULL)
     {
         (void)esp_timer_stop(s_main_screen_timer_handle);
@@ -338,10 +341,10 @@ void main_screen_stop_update_task(void)
         s_main_screen_timer_handle = NULL;
     }
 
+    /* 不再 vTaskDelete：更新任务可能正持有 lvgl_api_lock 或阻塞在队列等待，
+     * 强杀会永久泄漏锁导致 LVGL 卡死；改为挂起标志，任务保留常驻 */
     if (s_main_screen_update_task_handle != NULL)
     {
-        vTaskDelete(s_main_screen_update_task_handle);
-        s_main_screen_update_task_handle = NULL;
         ESP_LOGI(TAG, "Main screen update task stopped");
     }
     stcc4_stop_measurement_task();

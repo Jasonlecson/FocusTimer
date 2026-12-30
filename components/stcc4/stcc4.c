@@ -478,12 +478,19 @@ esp_err_t stcc4_get_product_id(uint32_t *productId, uint64_t *serialNumber)
     return ESP_OK;
 }
 
+static volatile bool s_stcc4_suspended = false;
+
 static void stcc4_measurement_task(void *args)
 {
     STCC4_value_t value = {0};
     while (1)
     {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+        if (s_stcc4_suspended)
+        {
+            continue;
+        }
 
         esp_err_t ret = stcc4_exit_sleep_mode();
         if (ret != ESP_OK)
@@ -518,6 +525,8 @@ static void stcc4_measurement_task(void *args)
 
 void stcc4_start_measurement_task()
 {
+    s_stcc4_suspended = false;
+
     if (stcc4_value_queue == NULL)
     {
         stcc4_value_queue = xQueueCreate(1, sizeof(STCC4_value_t));
@@ -538,16 +547,7 @@ void stcc4_start_measurement_task()
 
 void stcc4_stop_measurement_task()
 {
-    if (stcc4_task_handle != NULL)
-    {
-        vTaskDelete(stcc4_task_handle);
-        stcc4_task_handle = NULL;
-        ESP_LOGI(LOG_TAG, "STCC4 measurement task stopped");
-    }
-    if (stcc4_value_queue != NULL)
-    {
-        vQueueDelete(stcc4_value_queue);
-        stcc4_value_queue = NULL;
-        ESP_LOGI(LOG_TAG, "STCC4 value queue deleted");
-    }
+    /* 只挂起测量循环，绝不 vTaskDelete：任务可能正在 I2C 传输中途（超时 -1 无限等待），
+     * 强杀会永久泄漏 I2C 总线锁，导致后续 RTC 等 I2C 访问永久阻塞（表现为开机卡启动页/白屏） */
+    s_stcc4_suspended = true;
 }

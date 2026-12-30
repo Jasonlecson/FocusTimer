@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "st7305_2p9.h"
+#include "spi_shared_lock.h"
 #include "pinmap.h"
 #include "pcf85263a.h"
 
@@ -65,7 +66,14 @@ static void set_screen_power_mode(st7305_power_mode_t power_mode)
     if (s_screen_in_lpm == target_lpm)
         return;
 
+    /* 面板 SPI 访问必须与 LVGL flush 串行化，否则并发访问 SPI 驱动会挂死 */
+    if (!spi_shared_lock_take(portMAX_DELAY))
+    {
+        ESP_LOGW(TAG, "set screen power mode: take spi lock failed");
+        return;
+    }
     esp_err_t err = esp_lcd_panel_st7305_set_power_mode(s_panel_handle, power_mode);
+    spi_shared_lock_give();
     if (err != ESP_OK)
     {
         ESP_LOGW(TAG, "set screen power mode %s failed: %s",

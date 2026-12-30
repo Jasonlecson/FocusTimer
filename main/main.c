@@ -37,6 +37,29 @@ static void main_imu_rotation_cb(imu_rotation_t rotation, void *user_ctx)
                                                             : LV_DISPLAY_ROTATION_90);
 }
 
+/* 面板 SPI 访问统一走共享锁，避免与 LVGL flush 并发访问 SPI 驱动导致挂死 */
+static esp_err_t main_panel_set_power_mode(esp_lcd_panel_handle_t panel_handle, st7305_power_mode_t mode)
+{
+    if (!spi_shared_lock_take(portMAX_DELAY))
+    {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = esp_lcd_panel_st7305_set_power_mode(panel_handle, mode);
+    spi_shared_lock_give();
+    return err;
+}
+
+static esp_err_t main_panel_disp_on_off(esp_lcd_panel_handle_t panel_handle, bool on)
+{
+    if (!spi_shared_lock_take(portMAX_DELAY))
+    {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = esp_lcd_panel_disp_on_off(panel_handle, on);
+    spi_shared_lock_give();
+    return err;
+}
+
 void app_main(void)
 {
     uint32_t wake_causes = esp_sleep_get_wakeup_causes();
@@ -86,19 +109,19 @@ void app_main(void)
 
     if (!wakeup_from_timer && !wakeup_by_touch)
     {
-        esp_lcd_panel_st7305_set_power_mode(panel_handle, ST7305_PWR_MODE_HPM);
+        (void)main_panel_set_power_mode(panel_handle, ST7305_PWR_MODE_HPM);
         /* 正常启动：显示启动画面 */
         _lock_acquire(&lvgl_api_lock);
         ui_screen_ensure(SCREEN_ID_START);
         lv_screen_load_anim(objects.start, LV_SCREEN_LOAD_ANIM_NONE, 0, 0, false);
         _lock_release(&lvgl_api_lock);
-        ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle, true));
+        ESP_ERROR_CHECK(main_panel_disp_on_off(panel_handle, true));
         vTaskDelay(pdMS_TO_TICKS(1000));
         _lock_acquire(&lvgl_api_lock);
         ui_nav_to(SCREEN_ID_MAIN, LV_SCREEN_LOAD_ANIM_OVER_BOTTOM, 150, true);
         _lock_release(&lvgl_api_lock);
     }
-    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle, true));
+    ESP_ERROR_CHECK(main_panel_disp_on_off(panel_handle, true));
 
     imu_start_flip_detection_task();
 
@@ -106,5 +129,5 @@ void app_main(void)
     sleep_register_shipping_mode_cb();
     aw32001_power_key_init();
     vTaskDelay(pdMS_TO_TICKS(50));
-    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle, true));
+    ESP_ERROR_CHECK(main_panel_disp_on_off(panel_handle, true));
 }
