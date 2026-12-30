@@ -82,10 +82,11 @@ focus_timer/
 │   ├── st7305_2p9/         # LCD显示驱动
 │   ├── stcc4/              # 温湿度+CO2传感器驱动
 │   ├── sys_init/           # 系统初始化
-│   └── ui/                 # UI界面资源
+│   └── ui/                 # UI界面（eez / fonts / shell / apps / nav）
 │
+├── vocabulary/             # CET-6 原始词库与生成脚本
 ├── assets/                 # 资源文件
-│   └── *.wav               # 音频提示文件
+│   └── timeout.bin         # 已转换的音频分区镜像
 │
 ├── tools/                  # 工具脚本
 │   └── wav_to_partition_bin.py  # WAV转分区bin工具
@@ -94,7 +95,7 @@ focus_timer/
 │   ├── audio_partition.md       # 音频分区使用说明
 │   ├── settings_api.md          # 设置与 NVS API 约定
 │   ├── memory_analysis.md       # 内存 / Flash 占用分析（当前版本）
-│   └── flash_analysis.md        # Flash 占用历史分析
+│   └── archive/                 # v1.0.2 历史占用分析
 │
 ├── managed_components/     # ESP-IDF管理的组件
 │   └── ...

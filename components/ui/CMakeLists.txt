@@ -1,7 +1,23 @@
-file(GLOB_RECURSE UI_SRCS ./*.c ./*.cpp) 
+file(GLOB_RECURSE UI_SRCS
+    "${CMAKE_CURRENT_LIST_DIR}/*.c"
+    "${CMAKE_CURRENT_LIST_DIR}/*.cpp"
+)
 
 idf_component_register(
-    INCLUDE_DIRS "."
+    INCLUDE_DIRS
+        "."
+        "eez"
+        "fonts"
+        "shell"
+        "nav"
+        "apps/pomodoro"
+        "apps/mp3"
+        "apps/vocabulary"
+        "apps/time_setting"
+        "apps/power_setting"
+        "apps/data_sync"
+        "apps/games"
+        "apps/reader"
     SRCS ${UI_SRCS}
     REQUIRES
         lvgl

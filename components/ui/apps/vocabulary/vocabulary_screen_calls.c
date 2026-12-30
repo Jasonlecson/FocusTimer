@@ -22,12 +22,10 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "lvgl.h"
-#include "lvgl_indev.h"
 #include "nvs.h"
 #include "nvs_storage.h"
 #include "pcf85263a.h"
 #include "screens.h"
-#include "ui_nav.h"
 
 static const char *TAG = "vocab";
 
@@ -495,18 +493,6 @@ static void vocab_show_completion(void)
     }
 }
 
-/* ========== 长按中键返回回调 ========== */
-
-static void vocabulary_long_press_cb(void)
-{
-    /* 在 encoder_read 中调用，同属 LVGL 任务上下文，锁已被持有；返回二级菜单图标页并释放背单词页 */
-    ui_nav_to(SCREEN_ID_SUB_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, true);
-}
-
-/* ========== 中键短按显示/隐藏释义回调 ========== */
-
-static void vocabulary_short_press_cb(void);
-
 /* ========== 公共 API 实现 ========== */
 
 esp_err_t vocabulary_init(void)
@@ -551,17 +537,6 @@ void vocabulary_screen_start_session(void)
         vocabulary_init();
     }
 
-    /* 注册长按中键返回回调 */
-    lvgl_indev_register_long_press_cb(vocabulary_long_press_cb);
-
-    /* 注册中键短按显示/隐藏释义回调 */
-    lvgl_indev_register_short_press_cb(vocabulary_short_press_cb);
-
-    /* 注册左右键直接动作：左键=不认识，右键=认识 */
-    lvgl_indev_set_lr_action_screen(objects.vocabulary,
-                                    vocabulary_answer_unknown,
-                                    vocabulary_answer_known);
-
     /* 更新今天的天序号，用于复习间隔判断 */
     s_today = vocab_get_current_day();
 
@@ -580,15 +555,6 @@ void vocabulary_screen_start_session(void)
 
 void vocabulary_screen_stop_session(void)
 {
-    /* 注销长按中键返回回调 */
-    lvgl_indev_register_long_press_cb(NULL);
-
-    /* 注销中键短按回调 */
-    lvgl_indev_register_short_press_cb(NULL);
-
-    /* 注销左右键直接动作 */
-    lvgl_indev_set_lr_action_screen(NULL, NULL, NULL);
-
     if (s_progress_loaded)
     {
         vocab_save_dirty_progress();
@@ -668,7 +634,7 @@ void vocabulary_toggle_meaning(void)
     vocab_update_ui();
 }
 
-static void vocabulary_short_press_cb(void)
+void vocabulary_handle_center(void)
 {
     vocabulary_toggle_meaning();
 }

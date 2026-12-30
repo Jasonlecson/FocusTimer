@@ -1,19 +1,25 @@
 # 六级词库和 IPA 字体
 
-本目录包含英语六级词库数据和 IPA 音标字体，用于 FocusTimer 的背单词功能。
+本目录保存英语六级原始词库和生成脚本。固件实际编译的词库在 `components/ui/apps/vocabulary/`，IPA 字体在 `components/ui/fonts/`。
 
 ## 📁 文件清单
 
 | 文件 | 大小 | 说明 |
 |------|------|------|
 | `CET6_original.json` | 1.5 MB | 原始词库（JSON 格式，保留） |
-| `cet6_vocabulary.h` | 595 KB | C 语言头文件（词库数据） |
-| `cet6_vocabulary.c` | 1.7 KB | C 语言源文件（查询接口） |
-| `ui_font_ipa_20.c` | 26 KB | IPA 音标字体（LVGL 格式） |
-| `ui_font_ipa_20.h` | 1.2 KB | IPA 字体头文件 |
-| `convert_to_embedded.py` | 6.9 KB | JSON 转 C 数组脚本 |
+| `convert_to_embedded.py` | 6.9 KB | JSON 转 C 数组脚本，输出到 `components/ui/apps/vocabulary/` |
+| `analyze_phonetic.py` | 3.6 KB | 音标字符分析脚本 |
 | `analyze_phonetic_v2.py` | 4.2 KB | 音标字符分析脚本 |
-| `ipa_chars_needed.txt` | - | 需要的 IPA 字符列表 |
+| `ipa_chars_needed.txt` | - | 需要的 IPA 字符列表（运行分析脚本后生成） |
+
+固件内对应文件：
+
+| 文件 | 说明 |
+|------|------|
+| `components/ui/apps/vocabulary/cet6_vocabulary.h` | C 语言头文件（词库数据） |
+| `components/ui/apps/vocabulary/cet6_vocabulary.c` | C 语言源文件（查询接口） |
+| `components/ui/fonts/ui_font_ipa_20.c` | IPA 音标字体（LVGL 格式） |
+| `components/ui/fonts/ui_font_ipa_20.h` | IPA 字体头文件 |
 
 ## 📊 数据统计
 
@@ -42,12 +48,13 @@
 
 ### 1. 集成到项目
 
-将以下文件复制到 `components/ui/` 目录：
-```bash
-cp vocabulary/cet6_vocabulary.h components/ui/
-cp vocabulary/cet6_vocabulary.c components/ui/
-cp vocabulary/ui_font_ipa_20.c components/ui/
-cp vocabulary/ui_font_ipa_20.h components/ui/
+词库和 IPA 字体已经放在固件目录中，无需再复制。重新生成词库后，确认输出文件位于：
+
+```text
+components/ui/apps/vocabulary/cet6_vocabulary.h
+components/ui/apps/vocabulary/cet6_vocabulary.c
+components/ui/fonts/ui_font_ipa_20.c
+components/ui/fonts/ui_font_ipa_20.h
 ```
 
 ### 2. 在代码中使用
@@ -131,6 +138,7 @@ IPA 字体:     ~31 KB
 ### 重新生成词库
 ```bash
 python convert_to_embedded.py
+# 输出写入 components/ui/apps/vocabulary/cet6_vocabulary.h 与 cet6_vocabulary.c
 ```
 
 ### 重新生成 IPA 字体
@@ -140,7 +148,7 @@ lv_font_conv --bpp 1 --size 20 --no-compress \
   --symbols "æðŋɑɒɔəɚɛɜɝɡɪʃʊʌʒˈˌːθ" \
   --range 32-127 \
   --format lvgl \
-  -o ui_font_ipa_20.c
+  -o ../components/ui/fonts/ui_font_ipa_20.c
 
 # 生成后需把文件头的
 #   #ifdef LV_LVGL_H_INCLUDE_SIMPLE ... #endif

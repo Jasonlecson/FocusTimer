@@ -37,3 +37,4 @@ void vocabulary_answer_unknown(void);
  * @brief 翻转显示/隐藏释义
  */
 void vocabulary_toggle_meaning(void);
+void vocabulary_handle_center(void);

@@ -1,7 +1,6 @@
 #include "sleep.h"
 
 #include <stdio.h>
-#include <sys/lock.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -9,11 +8,6 @@
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "nvs_flash.h"
-
-#include "lvgl.h"
-#include "ui.h"
-#include "screens.h"
-#include "ui_nav.h"
 
 #include "spi_shared_lock.h"
 #include "lvgl_user.h"
@@ -25,9 +19,7 @@
 #include "aw32001.h"
 #include "battery.h"
 #include "max98357.h"
-#include "message_screen_calls.h"
-#include "main_screen_calls.h"
-#include "power_setting_screen_calls.h"
+#include "ui_service.h"
 #include "nvs_storage.h"
 #include "power_management.h"
 #include "st7305_2p9.h"
@@ -117,9 +109,7 @@ static void shipping_mode_cb(void *user_data)
         ESP_LOGE(TAG, "save daily record before shipping mode failed: %s", esp_err_to_name(err));
     }
 
-    _lock_acquire(&lvgl_api_lock);
-    message_screen_show_with_text("", "关机中...\n如果正在充电,拔下电源后才会关机", "OK");
-    _lock_release(&lvgl_api_lock);
+    ui_show_shutdown_message();
 }
 
 static void pre_deepsleep_cb(void *user_data)
@@ -177,16 +167,14 @@ static void pre_deepsleep_cb(void *user_data)
 static void ble_datetime_updated_cb(void *user_data)
 {
     (void)user_data;
-    update_main_screen_date_labels(true);
+    ui_on_ble_datetime_updated();
 }
 
 static void ble_power_settings_updated_cb(void *user_data)
 {
     (void)user_data;
 
-    _lock_acquire(&lvgl_api_lock);
-    power_setting_screen_reload_from_storage();
-    _lock_release(&lvgl_api_lock);
+    ui_on_ble_power_settings_updated();
 }
 
 /* ==================== 最小显示栈 ==================== */
@@ -197,15 +185,7 @@ static void init_minimal_display_stack(void)
     ESP_ERROR_CHECK_WITHOUT_ABORT(spi_bus_init());
     ESP_ERROR_CHECK_WITHOUT_ABORT(lcd_screen_init());
     lvgl_user_init_oneshot(panel_handle, io_handle);
-
-    _lock_acquire(&lvgl_api_lock);
-    ui_nav_init();
-    lv_scr_load(objects.main);
-    if (lvgl_display != NULL)
-    {
-        lv_refr_now(lvgl_display);
-    }
-    _lock_release(&lvgl_api_lock);
+    ui_prepare_rtc_wakeup_screen();
 
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle, true));
 }
@@ -259,7 +239,7 @@ void sleep_handle_rtc_wakeup(void)
     }
     ESP_ERROR_CHECK_WITHOUT_ABORT(nvs_storage_init());
     ESP_ERROR_CHECK_WITHOUT_ABORT(stcc4_i2c_init(I2C_NUM_0));
-    ESP_ERROR_CHECK_WITHOUT_ABORT(main_screen_start_sensor_refresh());
+    ESP_ERROR_CHECK_WITHOUT_ABORT(ui_start_rtc_wakeup_sensors());
     ESP_ERROR_CHECK_WITHOUT_ABORT(aw32001_init(I2C_NUM_0));
     ESP_ERROR_CHECK_WITHOUT_ABORT(battery_init_oneshot());
     ESP_ERROR_CHECK_WITHOUT_ABORT(battery_refresh_once());
@@ -271,19 +251,12 @@ void sleep_handle_rtc_wakeup(void)
         return;
     }
 
-    main_screen_set_auto_wakeup_refreshing(true);
     init_minimal_display_stack();
 
     esp_lcd_panel_st7305_set_power_mode(panel_handle, ST7305_PWR_MODE_HPM);
-    (void)main_screen_refresh_once_pending(1200);
-    main_screen_set_auto_wakeup_refreshing(false);
+    ui_run_rtc_wakeup_refresh();
 
-    _lock_acquire(&lvgl_api_lock);
-    if (lvgl_display != NULL)
-    {
-        lv_refr_now(lvgl_display);
-    }
-    _lock_release(&lvgl_api_lock);
+    ui_refresh_rtc_wakeup_screen();
     vTaskDelay(pdMS_TO_TICKS(20));
 
     esp_lcd_panel_st7305_set_power_mode(panel_handle, ST7305_PWR_MODE_LPM);

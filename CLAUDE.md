@@ -51,7 +51,7 @@ FocusTimer/
 │   ├── sdspi/                   # SD 卡 SPI 驱动 + FATFS（中文编码 936）
 │   │
 │   │  === 系统服务层 ===
-│   ├── sys_init/                # 系统统一初始化（I2C 总线、各传感器）
+│   ├── sys_init/                # 板级初始化（I2C/RTC/NVS、传感器、SPI、LCD、SD、音频）
 │   ├── sleep/                   # Deep sleep / light sleep 管理
 │   ├── power_management/        # 电源管理 + 电源设置 NVS 唯一入口（docs/settings_api.md）
 │   ├── nvs_storage/             # 日统计 / 番茄时长 / 词汇进度 / 电子书进度 NVS（docs/settings_api.md）
@@ -60,8 +60,9 @@ FocusTimer/
 │   │  === UI 层 ===
 │   ├── lvgl_user/               # LVGL 初始化、显示驱动、API 锁、esp_timer 滴答
 │   ├── lvgl_indev/              # LVGL 输入设备适配（触控）
-│   └── ui/                      # 所有屏幕界面（EEZ Studio 生成，详见下方屏幕架构）
+│   └── ui/                      # 所有屏幕界面（按 eez/fonts/shell/apps/nav 分子目录）
 │
+├── vocabulary/                  # CET-6 原始 JSON 与生成脚本（固件用源码在 components/ui）
 ├── assets/                      # 资源文件（WAV 提示音 → 转换为 .bin 烧录到 audio 分区）
 ├── tools/                       # 辅助工具
 │   ├── wav_to_partition_bin.py  # WAV 转分区 .bin 工具
@@ -70,8 +71,7 @@ FocusTimer/
     ├── audio_partition.md       # 音频分区使用说明
     ├── settings_api.md          # 电源/番茄钟设置统一 API 与 NVS 键约定
     ├── memory_analysis.md       # 内存占用分析
-    ├── flash_analysis.md        # Flash 占用分析
-    └── memory_flash_analysis.md # 内存 + Flash 综合分析
+    └── archive/                 # v1.0.2 时期的历史 Flash / 内存分析
 ```
 
 ## Flash 分区表 (`partitions.csv`)
@@ -114,9 +114,9 @@ idf.py -p /dev/ttyUSB0 monitor
 
 1. 检查唤醒原因（deep-sleep 定时器 vs 触摸 vs 冷启动）
 2. 如果是定时器唤醒 → 快速路径，调用 `sleep_handle_timer_wakeup()` 后直接返回（不执行完整初始化）
-3. 依次初始化：I2C → RTC → NVS → 传感器（AW96103、STCC4、IMU、AW32001）→ 电池
-4. 初始化 SPI 总线（LCD 和 SD 卡共用）
-5. 初始化 LCD 面板 → LVGL（`lvgl_user_init`）→ `ui_nav_init()`（只初始化主题并按需创建主屏幕，不再一次性创建全部屏幕）→ 加载主屏幕
+3. `sys_init_core()`：I2C → RTC → NVS；随后同步午夜日记录
+4. `sys_init_devices()`：传感器、电池、SPI、SD、音频、LCD
+5. 初始化 LVGL（`lvgl_user_init`）→ `ui_nav_init()`（只初始化主题并按需创建主屏幕，不再一次性创建全部屏幕）→ 加载主屏幕
 6. 注册 LVGL 输入设备（触控）
 7. 点亮屏幕，初始化电源管理，启动 IMU 翻转检测
 
@@ -136,22 +136,36 @@ LCD 和 SD 卡共用同一个 SPI 外设，通过 `spi_shared_lock` 中的互斥
 
 ## 屏幕架构 (`components/ui/`)
 
-EEZ Studio 生成的 LVGL 屏幕。核心文件：
+EEZ Studio 生成的 LVGL 屏幕。目录按职责划分：
+
+| 目录 | 内容 |
+|------|------|
+| `eez/` | EEZ 生成：`screens.c/h`、`ui.c/h`、`actions.c/h`、`styles.*`、`images.*`、`fonts.h`、`vars.h`、`structs.h` |
+| `fonts/` | 全部 `ui_font_*.c` 与 `ui_font_ipa_20.h` |
+| `shell/` | 主界面、消息弹窗回调 |
+| `apps/` | 各功能 APP：番茄钟、MP3、背单词、设置、同步、游戏、阅读 |
+| `nav/` | `ui_nav`、`submain_nav`、`ui_app_host` |
+
+核心文件：
 
 | 文件 | 用途 |
 |------|------|
-| `screens.c/h` | 各屏幕的 `create_screen_<名称>()` 和 `tick_screen_<名称>()` |
-| `ui.c/h` | UI 初始化入口 |
-| `actions.c/h` | 通用动作函数 |
-| `structs.h` | 全局 `objects` 结构体（持有所有屏幕所有 LVGL 对象指针） |
-| `vars.h` | 全局变量定义 |
-| `styles.c/h` | 通用样式 |
-| `images.c/h` | 图片资源 |
-| `fonts.h` | 字体声明 |
-| `<名称>_screen_calls.c/h` | 各屏幕的事件/动作回调 |
-| `ui_nav.c/h` | 界面按需创建、释放与切屏 |
-| `game_zone.c/h` | 游戏专区 |
-| `ebook_reader.c/h` | 电子书阅读器 |
+| `eez/screens.c/h` | 各屏幕的 `create_screen_<名称>()` 和 `tick_screen_<名称>()` |
+| `eez/ui.c/h` | UI 初始化入口 |
+| `eez/actions.c/h` | 通用动作函数 |
+| `eez/structs.h` | 全局 `objects` 结构体（持有所有屏幕所有 LVGL 对象指针） |
+| `eez/vars.h` | 全局变量定义 |
+| `eez/styles.c/h` | 通用样式 |
+| `eez/images.c/h` | 图片资源 |
+| `eez/fonts.h` | 字体声明 |
+| `shell/<名称>_screen_calls.c/h` | 主界面与弹窗回调 |
+| `apps/<名称>/<名称>_app.c/h` | 各 APP 打开入口；菜单只调用这些入口 |
+| `apps/<名称>/*_screen_calls.c/h` | 该 APP 的界面业务逻辑 |
+| `nav/ui_nav.c/h` | 界面按需创建、释放与切屏 |
+| `nav/ui_app_host.c/h` | APP 统一打开、退出、按键接管与长按返回 |
+| `apps/games/` | 游戏专区与四个小游戏 |
+| `apps/reader/` | 电子书阅读器 |
+| `ui_service.c/h` | 给 sleep / BLE 回调使用的 UI 入口 |
 
 ### 屏幕列表（EEZ 屏幕 10 个，按用户导航流程排列）
 
@@ -163,7 +177,7 @@ EEZ Studio 生成的 LVGL 屏幕。核心文件：
 | `vocabulary` | `vocabulary` | 背单词（艾宾浩斯间隔复习，NVS 分块进度，中键短按显示释义） |
 | `pomodoro` | `pomodoro` | 番茄钟计时器 |
 | `mp3` | `mp3` | 音频播放器（SD 卡 MP3 文件） |
-| `time_setting` | `setting` | 时间设置 |
+| `time_setting` | `time_setting` | 时间设置 |
 | `power_setting` | `power_setting` | 电源设置 |
 | `data_sync` | `data_sync` | 蓝牙数据同步（含 BLE 开关） |
 | `message` | `message` | 消息/提示弹窗 |
@@ -172,9 +186,9 @@ EEZ Studio 生成的 LVGL 屏幕。核心文件：
 
 | 文件 | 功能 |
 |------|------|
-| `game_zone.c/h` | 4 个游戏（打砖块 / Flappy Bird / 记忆翻牌 / 单词四选一），独立隐藏屏幕复用，中键按下触发、长按退出 |
-| `ebook_reader.c/h` | TXT 电子书阅读器（UTF-8、每页 7 行 16px `ui_font_reader_16`、书单/阅读/提示三视图、NVS 续读） |
-| `ui_nav.c/h` | 界面按需创建与切换（`ui_nav_init` / `ui_screen_ensure` / `ui_nav_to`），销毁时清理 `objects` 指针与焦点缓存 |
+| `apps/games/` | 4 个游戏（打砖块 / Flappy Bird / 记忆翻牌 / 单词四选一），独立隐藏屏幕复用，中键按下触发、长按退出 |
+| `apps/reader/` | TXT 电子书阅读器（UTF-8、每页 7 行 16px `ui_font_reader_16`、书单/阅读/提示三视图、NVS 续读） |
+| `nav/ui_nav.c/h` | 界面按需创建与切换（`ui_nav_init` / `ui_screen_ensure` / `ui_nav_to`），销毁时清理 `objects` 指针与焦点缓存 |
 
 **交互约定**：所有 APP 退出（返回键或长按）统一回到二级菜单图标页；二级菜单进入 APP 时保留不被销毁，返回后光标停留在原图标；只有二级菜单自身的返回键回到时钟主界面。
 

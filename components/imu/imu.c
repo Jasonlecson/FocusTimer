@@ -4,7 +4,7 @@
  */
 
 #include "imu.h"
-#include "lvgl_user.h"
+#include "imu_priv.h"
 #include <string.h>
 #include <math.h>
 #include "esp_check.h"
@@ -59,9 +59,11 @@ typedef struct
 
 static icm42670_handle_t imu_handle = NULL;
 static TaskHandle_t flip_detection_task_handle = NULL;
+static imu_rotation_cb_t s_rotation_cb = NULL;
+static void *s_rotation_cb_ctx = NULL;
 
-// 当前屏幕旋转状态
-static volatile lv_disp_rotation_t current_rotation = LV_DISPLAY_ROTATION_90;
+// 当前设备朝向
+static volatile imu_rotation_t current_rotation = IMU_ROTATION_NORMAL;
 
 /*******************************************************************************
  * 私有函数声明
@@ -606,28 +608,23 @@ esp_err_t imu_deinit(void)
     return ESP_OK;
 }
 
-icm42670_handle_t imu_get_handle(void)
-{
-    return imu_handle;
-}
-
 /**
  * @brief 根据Y轴加速度判断屏幕旋转方向
  *
  * @param acce_y Y轴加速度值 (g)
- * @return lv_disp_rotation_t 建议的旋转方向
+ * @return imu_rotation_t 建议的旋转方向
  */
-static lv_disp_rotation_t get_rotation_from_acce_y(float acce_y)
+static imu_rotation_t get_rotation_from_acce_y(float acce_y)
 {
     // 当Y轴加速度 > FLIP_THRESHOLD 时，设备正向朝上
     // 当Y轴加速度 < -FLIP_THRESHOLD 时，设备反向朝上（翻转180度）
     if (acce_y > FLIP_THRESHOLD)
     {
-        return LV_DISPLAY_ROTATION_90; // 正常方向
+        return IMU_ROTATION_NORMAL;
     }
     else if (acce_y < -FLIP_THRESHOLD)
     {
-        return LV_DISPLAY_ROTATION_270; // 翻转180度
+        return IMU_ROTATION_FLIPPED;
     }
     // 在阈值范围内，保持当前方向
     return current_rotation;
@@ -663,23 +660,25 @@ static void flip_detection_task(void *args)
         }
 
         // 根据Y轴加速度判断旋转方向
-        lv_disp_rotation_t new_rotation = get_rotation_from_acce_y(acce_value.y);
+        imu_rotation_t new_rotation = get_rotation_from_acce_y(acce_value.y);
 
-        // 如果旋转方向发生变化，更新LVGL显示
         if (new_rotation != current_rotation)
         {
-            // ESP_LOGI(LOG_TAG, "Flip detected! Y=%.2f g, rotation changing from %d to %d",
-                    //  acce_value.y, current_rotation, new_rotation);
-
             current_rotation = new_rotation;
-
-            // 更新LVGL显示旋转
-            lvgl_user_set_rotation(current_rotation);
-            // ESP_LOGI(LOG_TAG, "LVGL display rotation updated to %d", current_rotation);
+            if (s_rotation_cb != NULL)
+            {
+                s_rotation_cb(current_rotation, s_rotation_cb_ctx);
+            }
         }
 
         vTaskDelay(pdMS_TO_TICKS(FLIP_DETECTION_PERIOD_MS));
     }
+}
+
+void imu_register_rotation_cb(imu_rotation_cb_t cb, void *user_ctx)
+{
+    s_rotation_cb = cb;
+    s_rotation_cb_ctx = user_ctx;
 }
 
 void imu_start_flip_detection_task(void)

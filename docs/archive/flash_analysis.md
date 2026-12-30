@@ -1,6 +1,6 @@
 # FocusTimer Flash 占用分析报告
 
-> 注：本文为 v1.0.2 时期的历史分析，当前版本的占用与优化见 `docs/memory_analysis.md`。
+> 注：本文为 v1.0.2 时期的历史分析，已归档。当前版本的占用与优化见 `docs/memory_analysis.md`。
 
 
 > 分析日期: 2026-06-09

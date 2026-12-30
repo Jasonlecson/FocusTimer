@@ -26,7 +26,6 @@
 #include "esp_log.h"
 #include "fonts.h"
 #include "lvgl.h"
-#include "lvgl_indev.h"
 #include "nvs_storage.h"
 #include "screens.h"
 #include "spi_shared_lock.h"
@@ -788,7 +787,7 @@ static void reader_page_prev(void)
 
 /* ========== 按键回调 ========== */
 
-static void editor_left_cb(void)
+void ebook_reader_handle_left(void)
 {
     if (s_view == VIEW_LIST && s_book_count > 0)
     {
@@ -801,7 +800,7 @@ static void editor_left_cb(void)
     }
 }
 
-static void editor_right_cb(void)
+void ebook_reader_handle_right(void)
 {
     if (s_view == VIEW_LIST && s_book_count > 0)
     {
@@ -828,7 +827,7 @@ static void load_book_list(void)
     refresh_list_ui();
 }
 
-static void editor_center_cb(void)
+void ebook_reader_handle_center(void)
 {
     if (s_view == VIEW_LIST)
     {
@@ -858,11 +857,6 @@ static void editor_center_cb(void)
     }
 }
 
-static void leave_reader(void);
-static void editor_long_cb(void)
-{
-    leave_reader();
-}
 
 /* ========== 进入与退出 ========== */
 
@@ -899,21 +893,18 @@ static void open_last_read_or_list(void)
     }
 }
 
+lv_obj_t *ebook_reader_get_screen(void)
+{
+    return s_screen;
+}
+
 void ebook_reader_open(void)
 {
     ensure_screen();
-
-    lvgl_indev_register_long_press_cb(editor_long_cb);
-    lvgl_indev_register_short_press_cb(editor_center_cb);
-    lvgl_indev_register_center_down_cb(NULL);
-    lvgl_indev_set_lr_action_screen(s_screen, editor_left_cb, editor_right_cb);
-
     open_last_read_or_list();
-
-    lv_screen_load_anim(s_screen, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, 0, false);
 }
 
-static void leave_reader(void)
+void ebook_reader_leave(void)
 {
     if (s_view == VIEW_READ)
     {
@@ -921,15 +912,4 @@ static void leave_reader(void)
     }
     reader_close_file();
     reader_free_offsets();
-
-    lvgl_indev_register_long_press_cb(NULL);
-    lvgl_indev_register_short_press_cb(NULL);
-    lvgl_indev_register_center_down_cb(NULL);
-    lvgl_indev_set_lr_action_screen(NULL, NULL, NULL);
-
-    lv_obj_t *target = objects.sub_main;
-    if (target != NULL)
-    {
-        lv_screen_load_anim(target, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, 0, false);
-    }
 }

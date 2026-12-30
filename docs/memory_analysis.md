@@ -31,7 +31,7 @@ Flash（app 分区 3 MB）固件 **2,243,200 字节（71.3%）**，剩余约 881
 
 新实现：
 
-- 新增 `components/ui/ui_nav.c/.h` 统一管理界面生命周期；
+- 新增 `components/ui/nav/ui_nav.c/.h` 统一管理界面生命周期；
 - `ui_nav_init()` 只初始化主题并创建常驻的 **主界面（main）**；
 - 其余界面首次进入时由 `ui_screen_ensure()` 调用对应 `create_screen_xxx()` 创建；
 - `ui_nav_to(..., release_old=true)` 切屏后由 LVGL 自动删除旧界面；

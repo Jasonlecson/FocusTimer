@@ -15,13 +15,20 @@
 #include "mp3_screen_calls.h"
 #include "pomodoro_screen_calls.h"
 #include "message_screen_calls.h"
-#include "setting_screen_calls.h"
+#include "time_setting_screen_calls.h"
 #include "power_setting_screen_calls.h"
 #include "data_sync_screen_calls.h"
 #include "vocabulary_screen_calls.h"
-#include "game_zone.h"
+#include "pomodoro_app.h"
+#include "mp3_app.h"
+#include "vocabulary_app.h"
+#include "time_setting_app.h"
+#include "power_setting_app.h"
+#include "data_sync_app.h"
+#include "games_app.h"
+#include "reader_app.h"
+#include "ui_app_host.h"
 #include "ui_nav.h"
-#include "ebook_reader.h"
 
 #include <stdint.h>
 
@@ -55,10 +62,14 @@ void action_back_to_main_btn(lv_event_t *e)
         {
             return;
         }
-        /* 应用内返回键：回到二级菜单图标页；二级菜单自己的返回键才回时钟主界面 */
+        /* 应用内返回键：关闭当前 APP 回二级菜单；二级菜单自己的返回键才回时钟主界面 */
         if (lv_event_get_target(e) == objects.submain_back_to_main_btn)
         {
             ui_nav_to(SCREEN_ID_MAIN, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 150, true);
+        }
+        else if (ui_app_is_open())
+        {
+            ui_app_close();
         }
         else
         {
@@ -91,7 +102,7 @@ void action_submain_scr_enter_pomodoro_btn(lv_event_t *e)
         {
             return;
         }
-        ui_nav_to(SCREEN_ID_POMODORO, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
+        pomodoro_app_open();
     }
 }
 
@@ -104,7 +115,7 @@ void action_submain_scr_enter_mp3_btn(lv_event_t *e)
         {
             return;
         }
-        ui_nav_to(SCREEN_ID_MP3, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
+        mp3_app_open();
     }
 }
 
@@ -117,7 +128,7 @@ void action_submain_scr_enter_time_setting_btn(lv_event_t *e)
         {
             return;
         }
-        ui_nav_to(SCREEN_ID_TIME_SETTING, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
+        time_setting_app_open();
     }
 }
 
@@ -277,7 +288,7 @@ void action_submain_scr_enter_power_setting_btn(lv_event_t *e)
         {
             return;
         }
-        ui_nav_to(SCREEN_ID_POWER_SETTING, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
+        power_setting_app_open();
     }
 }
 
@@ -305,7 +316,7 @@ void action_submain_scr_enter_data_sync_scr(lv_event_t *e)
         {
             return;
         }
-        ui_nav_to(SCREEN_ID_DATA_SYNC, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
+        data_sync_app_open();
     }
 }
 
@@ -332,7 +343,7 @@ void action_submain_scr_enter_vocabulary_btn(lv_event_t *e)
         {
             return;
         }
-        ui_nav_to(SCREEN_ID_VOCABULARY, LV_SCREEN_LOAD_ANIM_OVER_LEFT, 150, false);
+        vocabulary_app_open();
     }
 }
 
@@ -346,7 +357,7 @@ void action_submain_scr_game_btn(lv_event_t *e)
             return;
         }
         int game_index = (int)(intptr_t)lv_event_get_user_data(e);
-        game_zone_open(game_index);
+        games_app_open(game_index);
     }
 }
 
@@ -359,7 +370,7 @@ void action_submain_scr_enter_reader_btn(lv_event_t *e)
         {
             return;
         }
-        ebook_reader_open();
+        reader_app_open();
     }
 }
 

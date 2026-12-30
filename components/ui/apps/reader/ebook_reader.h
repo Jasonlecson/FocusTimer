@@ -1,6 +1,8 @@
 #ifndef EBOOK_READER_H
 #define EBOOK_READER_H
 
+#include "lvgl.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -13,6 +15,11 @@ extern "C" {
  * 中键长按退出阅读器返回二级菜单。必须在 LVGL 任务上下文调用。
  */
 void ebook_reader_open(void);
+lv_obj_t *ebook_reader_get_screen(void);
+void ebook_reader_handle_left(void);
+void ebook_reader_handle_right(void);
+void ebook_reader_handle_center(void);
+void ebook_reader_leave(void);
 
 #ifdef __cplusplus
 }

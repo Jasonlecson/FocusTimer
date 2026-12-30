@@ -4,6 +4,15 @@
 #include "pinmap.h"
 #include "sdspi.h"
 #include "max98357.h"
+#include "spi_shared_lock.h"
+#include "pcf85263a.h"
+#include "nvs_storage.h"
+#include "aw96103.h"
+#include "stcc4.h"
+#include "imu.h"
+#include "aw32001.h"
+#include "battery.h"
+#include "esp_check.h"
 #include "esp_log.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
@@ -150,4 +159,25 @@ esp_err_t i2c_init()
     ESP_ERROR_CHECK(i2c_new_master_bus(&i2c_mst_config, &bus_handle));
 
     return ret;
+}
+
+void sys_init_core(void)
+{
+    ESP_ERROR_CHECK_WITHOUT_ABORT(i2c_init());
+    ESP_ERROR_CHECK_WITHOUT_ABORT(pcf85263a_init(I2C_NUM_0));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(nvs_storage_init());
+}
+
+void sys_init_devices(void)
+{
+    ESP_ERROR_CHECK_WITHOUT_ABORT(aw96103_init());
+    ESP_ERROR_CHECK_WITHOUT_ABORT(stcc4_i2c_init(I2C_NUM_0));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(imu_init(I2C_NUM_0));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(aw32001_init(I2C_NUM_0));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(battery_init());
+    spi_shared_lock_init();
+    ESP_ERROR_CHECK_WITHOUT_ABORT(spi_bus_init());
+    ESP_ERROR_CHECK_WITHOUT_ABORT(sdcard_init(&sd_handle));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(audio_init(&audio_handle));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(lcd_screen_init());
 }

@@ -17,3 +17,9 @@ esp_err_t sdcard_init(sdspi_handle_t *handle);
 esp_err_t audio_init(max98357_handle_t *handle);
 esp_err_t lcd_screen_init();
 esp_err_t i2c_init();
+
+/** I2C、RTC、NVS。失败只记日志，不中止启动。 */
+void sys_init_core(void);
+
+/** 传感器、SPI、SD、音频、LCD。失败只记日志，不中止启动。 */
+void sys_init_devices(void);
